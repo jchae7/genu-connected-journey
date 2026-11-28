@@ -1,0 +1,49 @@
+{
+  "source": "BBS x GenU shared mock data, 2026-11-25. Everything here is fictional. Use the same names and ids as the other three prototypes.",
+  "person": {
+    "personaId": "halima",
+    "yoid": "yoid-ng-7f3a0123"
+  },
+  "incoming": {
+    "name": "Skill Credential",
+    "id": "cred-002",
+    "from": "SkillLens"
+  },
+  "listing": {
+    "id": "opp-job-001",
+    "title": "Solar Installation Assistant (Trainee)",
+    "organisation": "Sunrise Solar Ltd",
+    "place": "Kaduna",
+    "asks": "Trainee role, ₦85,000 a month, Monday to Saturday.",
+    "role": "Solar installation assistant",
+    "sample": true
+  },
+  "outgoing": {
+    "name": "Job Application",
+    "id": "app-001"
+  },
+  "connected": {
+    "note": "Journey contract v1 (2026-11-28): what the handoff cards and the YoID thread show when YoCV is opened with journey=demo. Phase 4 of four.",
+    "phase": 4,
+    "thread": [
+      "Saved Opportunity",
+      "Learning Plan",
+      "Skill Credential",
+      "Job Application"
+    ],
+    "arriving": {
+      "from": "SkillLens",
+      "phase": 3,
+      "name": "Skill Credential",
+      "id": "cred-002",
+      "title": "Solar PV Installation Basics: practical challenge passed"
+    },
+    "leaving": {
+      "to": "Ziqi",
+      "phase": 1,
+      "name": "Job Application",
+      "id": "app-001",
+      "title": "Application to Solar Installation Assistant (Trainee)"
+    }
+  }
+}
