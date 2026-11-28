@@ -1,0 +1,1904 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pathfinder Prototype</title>
+<meta name="description" content="Pathfinder turns a young person's goal into three steps using live Yoma opportunities.">
+<meta name="theme-color" content="#41204b">
+<link rel="stylesheet" href="/tokens/yoma-tokens.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script>
+// Web fonts are skipped when the phone asks to save data or the person chose "very little data" before.
+try {
+  if (!(navigator.connection && navigator.connection.saveData) && localStorage.getItem('pf-lite') !== '1') {
+    const l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap';
+    document.head.appendChild(l);
+  }
+} catch (e) {}
+</script>
+<style>
+/* Layout: a working phone on the left runs the real flow; the right column shows what Pathfinder is doing behind the scenes. */
+:root{
+  /* PathFinder's roles, all taken from the shared Yoma tokens (tokens/yoma-tokens.css). No colours are defined here. */
+  --bg:var(--yoma-bg); --surface:var(--yoma-surface); --surface-2:var(--yoma-surface-2); --ink:var(--yoma-ink); --muted:var(--yoma-muted); --line:var(--yoma-line);
+  --accent:var(--yoma-primary); --accent-ink:var(--yoma-primary-ink); --accent-soft:var(--yoma-primary-soft);
+  --start:var(--yoma-warning-ink); --start-soft:var(--yoma-warning-soft); --learn:var(--yoma-info-ink); --learn-soft:var(--yoma-info-soft); --apply:var(--yoma-success); --apply-soft:var(--yoma-success-soft);
+  --warn:var(--yoma-warning-ink); --warn-soft:var(--yoma-warning-soft); --ok:var(--yoma-success); --ok-soft:var(--yoma-success-soft);
+  --danger:var(--yoma-danger-ink); --danger-soft:var(--yoma-danger-soft);
+  --phone:var(--yoma-frame); --chat:var(--yoma-canvas); --bot:var(--yoma-surface); --user:var(--yoma-primary-soft); --sms:var(--yoma-surface-2); --sms-user:var(--yoma-primary); --sms-user-ink:var(--yoma-primary-ink);
+  --f-display:var(--yoma-font-display); --f-body:var(--yoma-font-body); --f-mono:var(--yoma-font-mono);
+  --radius:var(--yoma-radius); --shadow:var(--yoma-shadow);
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:24px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px}
+.brand h1{font-family:var(--f-display);font-weight:700;font-size:clamp(30px,4vw,42px);line-height:1;margin:0;letter-spacing:-.02em;text-wrap:balance}
+.brand p{margin:8px 0 0;color:var(--muted);max-width:58ch}
+.badge{display:inline-block;font-family:var(--f-mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:4px;background:var(--warn-soft);color:var(--warn);margin-bottom:10px}
+
+ol.stepper{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-wrap:wrap}
+ol.stepper li{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:14px}
+ol.stepper li b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--surface-2);font-family:var(--f-mono);font-size:12px;border:1px solid var(--line)}
+ol.stepper li.on{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+ol.stepper li.on b{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+ol.stepper li.done b{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+
+.controls{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ctl > span{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:7px 12px;font-size:14px;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg small{display:block;font-size:11px;opacity:.75}
+.btn-ghost{border:1px solid var(--line);background:transparent;border-radius:8px;padding:7px 12px;font-size:14px}
+.btn-ghost:hover{background:var(--surface-2)}
+
+.stage{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:32px;align-items:start}
+@media (max-width:880px){.stage{grid-template-columns:minmax(0,1fr)}}
+
+/* Phone */
+.phone{background:var(--phone);border-radius:34px;padding:12px;max-width:390px;width:100%;margin:0 auto;box-shadow:0 20px 50px -20px rgba(10,30,20,.45)}
+.screen{border-radius:24px;overflow:hidden;display:flex;flex-direction:column;height:min(720px,82vh);min-height:520px;background:var(--chat)}
+.ph-head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--accent);color:var(--accent-ink)}
+.ph-head .av{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-family:var(--f-display);font-weight:700}
+.ph-head .nm{font-weight:700;line-height:1.2}
+.ph-head .st{font-size:12px;opacity:.85}
+.sms .ph-head{background:var(--surface);color:var(--ink);border-bottom:1px solid var(--line)}
+.sms .ph-head .av{background:var(--sms)}
+.chat{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px;scroll-behavior:smooth}
+.chat > *{flex-shrink:0} /* keep the plan card from being squashed to a line as the chat grows */
+.sms .chat{background:var(--surface)}
+.msg{max-width:88%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px}
+.msg.bot{align-self:flex-start;background:var(--bot);border-top-left-radius:4px}
+.msg.user{align-self:flex-end;background:var(--user);border-top-right-radius:4px}
+.sms .msg.bot{background:var(--sms);border-radius:16px}
+.sms .msg.user{background:var(--sms-user);color:var(--sms-user-ink);border-radius:16px}
+.msg.sys{align-self:center;background:transparent;font-family:var(--f-mono);font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:4px 0}
+.typing{align-self:flex-start;background:var(--bot);border-radius:12px;padding:10px 14px;display:flex;gap:4px}
+.sms .typing{background:var(--sms)}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+.opts{display:flex;flex-direction:column;gap:6px;align-self:flex-start;width:88%}
+.opts.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.opts button{background:var(--bot);border:1px solid var(--line);color:var(--accent);font-weight:700;padding:9px 10px;border-radius:10px;font-size:14px;text-align:center}
+.opts button:hover{background:var(--accent-soft)}
+.sms .opts{flex-direction:row;flex-wrap:wrap;width:auto}
+.sms .opts button{width:40px;height:40px;padding:0;border-radius:50%;font-family:var(--f-mono);color:var(--ink);background:var(--sms)}
+.weekbtn{align-self:center;border:1.5px dashed var(--accent);background:transparent;color:var(--accent);border-radius:999px;padding:8px 14px;font-size:13.5px;font-weight:700;margin-top:4px}
+.weekbtn:hover{background:var(--accent-soft)}
+.composer{display:flex;gap:6px;padding:8px;background:var(--surface-2);border-top:1px solid var(--line)}
+.composer input{flex:1;min-width:0;border:1px solid var(--line);border-radius:999px;padding:9px 14px;font:inherit;font-size:14px;background:var(--surface);color:var(--ink)}
+.composer button{width:40px;height:40px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
+.composer button.mic{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.sms .composer button.mic{display:none}
+
+/* Plan card in chat */
+.plan{align-self:flex-start;width:94%;background:var(--bot);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.plan h4{margin:0;padding:10px 12px;font-family:var(--f-display);font-size:16px;border-bottom:1px solid var(--line)}
+.pstep{padding:10px 12px;border-bottom:1px solid var(--line);display:grid;gap:3px}
+.pstep:last-child{border-bottom:0}
+.tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--f-mono);font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;font-weight:600;padding:2px 7px;border-radius:4px;width:max-content}
+.t-start{background:var(--start-soft);color:var(--start)}
+.t-learn{background:var(--learn-soft);color:var(--learn)}
+.t-apply{background:var(--apply-soft);color:var(--apply)}
+.pstep .ttl{font-weight:700;font-size:14.5px;line-height:1.3}
+.pstep .src{font-size:12.5px;color:var(--muted)}
+.pstep .meta{font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.pstep .why{font-size:13px;background:var(--surface-2);border-radius:6px;padding:6px 8px;margin-top:3px}
+.pstep .row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}
+.open{border:0;background:none;color:var(--accent);font-weight:700;font-size:13px;padding:0;text-decoration:underline;text-underline-offset:3px}
+.status{font-family:var(--f-mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.status.doing{border-color:var(--start);color:var(--start)}
+.status.done{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.pstep.isdone .ttl{text-decoration:line-through;text-decoration-color:var(--muted)}
+.informal{font-size:11.5px;color:var(--ok)}
+
+/* Panel */
+.panel{display:grid;gap:16px;min-width:0}
+.panel > h2{font-family:var(--f-display);font-size:22px;margin:0}
+.panel > p.lede{margin:-8px 0 0;color:var(--muted);max-width:62ch}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.box h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.box h3 em{font-style:normal;font-family:var(--f-mono);text-transform:none;letter-spacing:0;color:var(--accent)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:620px){.cols{grid-template-columns:minmax(0,1fr)}}
+dl.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:14px}
+dl.kv dt{color:var(--muted)}
+dl.kv dd{margin:0;font-weight:700}
+dl.kv dd.empty{font-weight:400;color:var(--muted)}
+.empty-note{color:var(--muted);font-size:14px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--line)}
+.chip.have{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.chip.miss{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.chip.cov{outline:2px solid var(--learn);outline-offset:1px}
+ul.ex{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13.5px}
+ul.ex li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line);padding-bottom:5px}
+ul.ex li:last-child{border-bottom:0}
+ul.ex li span:last-child{color:var(--warn);font-family:var(--f-mono);font-size:11.5px;text-align:right;flex:none;max-width:48%}
+ul.ex li span:first-child{min-width:0}
+.mono{font-family:var(--f-mono);font-size:12.5px}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:520px){.board{grid-template-columns:minmax(0,1fr)}}
+.board > div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:4px;align-content:start;font-size:13.5px}
+.board .ttl{font-weight:700;line-height:1.3}
+.meter{display:flex;gap:4px;margin-top:10px;align-items:center;font-size:13px;color:var(--muted)}
+.meter i{width:26px;height:8px;border-radius:4px;background:var(--line)}
+.meter i.on{background:var(--warn)}
+.fac{border:1.5px solid var(--warn);background:var(--warn-soft);border-radius:10px;padding:10px 12px;font-size:14px;display:grid;gap:4px}
+.fac b{color:var(--warn)}
+ul.rules{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}
+ul.rules b{font-weight:700}
+.offline{position:sticky;top:0;z-index:30;background:var(--warn);color:var(--yoma-white);padding:8px 16px;text-align:center;font-weight:700;font-size:14px}
+.chip-st{font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2)}
+.chip-st.on{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
+.composer button.mic.rec{background:var(--danger);color:var(--yoma-white);border-color:transparent;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.7}}
+.rec-status{padding:6px 12px;font-size:13px;font-weight:700;color:var(--danger);background:var(--surface-2);border-top:1px solid var(--line)}
+.skills-card{align-self:flex-start;width:94%;background:var(--bot);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:8px}
+.skills-card h4{margin:0;font-family:var(--f-display);font-size:15px}
+.skills-card .sum{font-size:13.5px}
+.skills-card .src{font-size:11.5px;color:var(--muted);font-family:var(--f-mono)}
+.skills-card a{color:var(--accent);font-weight:700;font-size:13px}
+.sig{display:flex;flex-wrap:wrap;gap:4px}
+.sig span{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--ok-soft);color:var(--ok)}
+.opening{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px;display:grid;gap:2px;background:var(--surface)}
+.opening .ttl{font-weight:700;font-size:14px;line-height:1.3}
+.plan.openings{padding:6px 8px 8px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.safe{font-size:12.5px;border-left:3px solid var(--warn);background:var(--warn-soft);color:var(--ink);border-radius:4px;padding:5px 8px;margin-top:4px}
+.safe b{color:var(--warn)}
+.open.report{color:var(--muted);font-weight:400;font-size:12.5px}
+.plan-foot{padding:10px 12px;border-top:1px solid var(--line);background:var(--surface-2);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
+.plan-foot a{color:var(--accent);font-weight:700;font-size:13px;text-underline-offset:3px}
+.fac.urgent{border-color:var(--danger);background:var(--danger-soft)}
+.fac.urgent b{color:var(--danger)}
+.handoff{align-self:stretch;display:grid;gap:4px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--surface);padding:10px 12px;font-size:13.5px}
+.handoff b{font-family:var(--f-display);font-size:15px;color:var(--accent)}
+.handoff-desc{color:var(--muted);font-size:12.5px;margin-top:-4px}
+.yoid{align-self:flex-start;display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:var(--yoma-radius-pill);padding:4px 12px}
+.yoid b{font-family:var(--f-display);letter-spacing:.02em}
+.plan-foot a.next-proto, a.next-proto{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:700;border-radius:var(--yoma-radius-pill);padding:8px 16px;text-decoration:none;font-size:14px}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:middle}
+.live-dot.on{background:var(--ok)}
+.stats{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.stats b{color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(92vw,460px);z-index:20;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)}
+footer{color:var(--muted);font-size:13px;max-width:80ch}
+/* Connected journey (journey contract v1): only with ?journey=demo. Yoma colours and type from the shared tokens. */
+.jbar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--yoma-surface);border:1px solid var(--line);border-radius:var(--yoma-radius)}
+.jbar[hidden]{display:none}
+.jthread{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.jlabel{font-family:var(--yoma-font-display);font-weight:700;font-size:14px;color:var(--accent)}
+.jthread ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.jthread li{display:flex;gap:6px;align-items:baseline;padding:3px 10px;border-radius:var(--yoma-radius-pill);border:1px solid var(--line);font-size:13px;color:var(--muted);background:var(--surface-2)}
+.jthread li small{font-size:11.5px}
+.jthread li.recorded{border-color:transparent;background:var(--ok-soft);color:var(--ok);font-weight:600}
+.jthread li.progress{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+.jback{color:var(--accent);font-weight:600;font-size:14px;text-underline-offset:3px}
+.handoff.jc{border:1px solid var(--line);border-radius:var(--yoma-radius);background:var(--yoma-surface);box-shadow:var(--shadow);gap:2px;font-family:var(--yoma-font-body)}
+.handoff.jc b{font-size:16px}
+.jc-eyebrow{font-size:12px;font-weight:600;color:var(--muted)}
+.jc-item{font-size:14px}
+.jc-rec{color:var(--ok);font-weight:600;font-size:13px}
+a.next-proto.jc-btn{background:var(--yoma-blue);color:var(--yoma-purple);justify-self:start;margin:6px 0 2px}
+.pstep-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.plat{font-size:11px;font-weight:600;padding:1px 7px;border-radius:var(--yoma-radius-pill);border:1px solid var(--line);color:var(--muted)}
+.t-check{background:var(--accent-soft);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.composer button.mic.rec{animation:none}.typing i{animation:none}.chat{scroll-behavior:auto}}
+</style>
+
+</head>
+<body>
+<div class="offline" id="offline" role="status" hidden></div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <span class="badge" id="data-badge">Prototype · sample listings</span>
+      <h1>Pathfinder</h1>
+      <p>Turns a young person's goal into three ordered steps across Passport to Earning, Yoma and imaGen, then keeps them moving with weekly check-ins.</p>
+      <p class="stats" id="yoma-stats" hidden></p>
+    </div>
+    <ol class="stepper" id="stepper" aria-label="Pathfinder stages">
+      <li data-s="intake"><b>1</b>Tell us your goal</li>
+      <li data-s="plan"><b>2</b>Get your 3-step plan</li>
+      <li data-s="checkin"><b>3</b>Weekly check-ins</li>
+    </ol>
+  </header>
+
+  <nav class="jbar" id="journey-bar" aria-label="Your YoID journey" hidden></nav>
+
+  <div class="controls">
+    <div class="ctl"><span>Test as</span>
+      <div class="seg" id="persona">
+        <button data-v="halima" aria-pressed="false" hidden>Halima<small id="halima-sub">Journey persona</small></button>
+        <button data-v="amina" aria-pressed="true">Amina<small>17 · Kano · 1 P2E course</small></button>
+        <button data-v="tunde" aria-pressed="false">Tunde<small>21 · Lagos · 2 P2E courses</small></button>
+        <button data-v="new" aria-pressed="false">New user<small>No Yoma record</small></button>
+      </div>
+    </div>
+    <div class="ctl"><span>Phone</span>
+      <div class="seg" id="channel">
+        <button data-v="chat" aria-pressed="true">Smartphone<small>WhatsApp-style buttons</small></button>
+        <button data-v="sms" aria-pressed="false">Basic phone<small>SMS, reply with numbers</small></button>
+      </div>
+    </div>
+    <div class="ctl"><span>Listings</span>
+      <div class="seg" id="datamode">
+        <button data-v="live" aria-pressed="true"><span class="live-dot" id="live-dot"></span>Live Yoma<small id="live-sub">connecting…</small></button>
+        <button data-v="sample" aria-pressed="false">Sample<small>invented test data</small></button>
+      </div>
+    </div>
+    <div class="ctl"><span>AI</span><span class="chip-st" id="ai-chip">checking…</span></div>
+    <button class="btn-ghost" id="restart">Start over</button>
+  </div>
+
+  <div class="stage">
+    <div class="phone" id="phone">
+      <div class="screen">
+        <div class="ph-head">
+          <div class="av">P</div>
+          <div><div class="nm">GenU Pathfinder</div><div class="st" id="chan-label">WhatsApp · Nigeria</div></div>
+        </div>
+        <div class="chat" id="chat" role="region" aria-label="Conversation with Pathfinder" tabindex="-1"></div>
+        <div id="sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+        <div class="rec-status" id="rec-status" aria-live="assertive" hidden></div>
+        <form class="composer" id="composer" autocomplete="off">
+          <button type="button" class="mic" id="mic" aria-label="Record a voice note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none"/></svg></button>
+          <input id="msg-input" placeholder="Type a number or message" aria-label="Message">
+          <button type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
+        </form>
+      </div>
+    </div>
+
+    <section class="panel" aria-label="Behind the scenes">
+      <h2>Behind the scenes</h2>
+      <p class="lede">Everything here updates as you answer in the phone. It shows what Pathfinder knows, how it picks each step, and what it stores.</p>
+      <div class="cols">
+        <div class="box" id="p-answers"></div>
+        <div class="box" id="p-profile"></div>
+      </div>
+      <div class="box" id="p-match"></div>
+      <div class="box" id="p-gap"></div>
+      <div class="box" id="p-board"></div>
+      <div class="box">
+        <h3>Design rules built in</h3>
+        <ul class="rules">
+          <li><b>Listings only.</b> Every step links to a live P2E course, Yoma opportunity or imaGen challenge. Listings with no deadline, a broken link or a past deadline are dropped and flagged for review.</li>
+          <li><b>Every step explains itself.</b> Each one carries a one-line reason. In the live build Azure OpenAI writes it from the listing's own fields; this prototype uses the reviewed templates that under-18s receive.</li>
+          <li><b>Users can say no.</b> Swap any step, or say none fit and get a lighter or different plan.</li>
+          <li><b>Buttons, not open chat.</b> Fixed questions with tap or number replies work on basic phones and keep the intake to about 5 minutes.</li>
+          <li><b>A person after two missed check-ins.</b> Anyone who stalls twice or asks for help goes to a facilitator instead of another automated message.</li>
+          <li><b>Minimal data.</b> Stores the six answers, the age check, the plan and its status. Reply DELETE to erase them. Plans with no activity for 6 months are deleted automatically.</li>
+          <li><b>Never pay to apply.</b> Listings that ask for a fee, deposit or payment are removed and flagged. Every Apply step carries the warning, and users can report any step (Report button, or reply REPORT 1, 2 or 3).</li>
+          <li><b>Under 18s need a guardian.</b> 15 to 17 year olds need a parent or guardian's agreement before anything is saved (Nigeria Data Protection Act 2023), and are told to bring them to any first in-person visit.</li>
+          <li><b>Safe meetings.</b> In-person openings come with safety tips. Facilitators are vetted partner staff and meet young people only at the partner centre.</li>
+          <li><b>Urgent words reach a person.</b> Messages about danger, abuse or self-harm skip the bot and go straight to a facilitator the same day, with the 112 emergency number.</li>
+          <li><b>Shared phones.</b> A saved plan never shows a name. Reopening asks "Is this yours?" first, and SMS messages carry no personal details.</li>
+          <li><b>No promises.</b> Reasons only use the listing's own facts and never promise a job or result.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <footer><span id="foot-data">All courses, openings, employers and facilitators shown are invented sample data for testing the flow. Prototype date is fixed at Monday 26 October 2026.</span> Estimated running cost in the report: about a third of a US cent per active user each month on GPT‑5.4 nano.</footer>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="engine/plan-engine.js"></script>
+<script src="engine/journey.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = ms => new Promise(r => setTimeout(r, reduceMotion ? 0 : ms));
+const DAY = 864e5;
+const SAMPLE_TODAY = Date.UTC(2026, 9, 26);
+const REAL_TODAY = (d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))(new Date());
+let TODAY = SAMPLE_TODAY;
+const fmtD = t => new Date(t).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+const fmtShort = t => new Date(t).toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'short', timeZone:'UTC'});
+
+/* ---------- Sample catalogue (tagged with skills, as the nightly sync would do with Tabiya's taxonomy) ---------- */
+const COURSES = [
+  {id:'c1',title:'Digital Literacy Essentials',skills:['digital-basics','online-safety'],hours:6,entry:true,sectors:['all'],data:1,offline:true},
+  {id:'c13',title:'Finding Work Online',skills:['job-search','online-safety'],hours:4,entry:true,sectors:['digital','customer'],data:1,offline:true},
+  {id:'c2',title:'Get Job-Ready: Work Readiness',skills:['cv','interview','comms','teamwork'],hours:8,entry:true,sectors:['all'],data:1,offline:true},
+  {id:'c3',title:'Customer Service Fundamentals',skills:['customer','comms'],hours:10,entry:true,sectors:['customer'],data:2,offline:true},
+  {id:'c4',title:'Data Entry & Spreadsheets',skills:['spreadsheets'],hours:12,entry:false,prereq:'digital-basics',sectors:['digital','customer'],data:2,offline:false},
+  {id:'c5',title:'Social Media for Small Business',skills:['social-media','pricing'],hours:8,entry:false,prereq:'digital-basics',sectors:['digital','fashion'],data:2,offline:false},
+  {id:'c6',title:'Entrepreneurship Foundations',skills:['business-plan','bookkeeping','pricing'],hours:14,entry:true,sectors:['all'],data:1,offline:true},
+  {id:'c7',title:'Intro to Coding with Python',skills:['coding-basics'],hours:20,entry:false,prereq:'digital-basics',sectors:['digital'],data:3,offline:false},
+  {id:'c8',title:'Smart Farming Basics',skills:['agri-practice','poultry'],hours:10,entry:true,sectors:['agri'],data:2,offline:true},
+  {id:'c9',title:'Graphic Design with Free Tools',skills:['design-basics','social-media'],hours:10,entry:false,prereq:'digital-basics',sectors:['digital','fashion'],data:3,offline:false},
+  {id:'c10',title:'Fashion Business Bootcamp',skills:['tailoring','pricing'],hours:12,entry:true,sectors:['fashion'],data:2,offline:true},
+  {id:'c11',title:'Money Basics for Young People',skills:['bookkeeping'],hours:5,entry:true,sectors:['all'],data:1,offline:true},
+  {id:'c12',title:'Digital Marketing (2024 cohort)',skills:['social-media'],hours:16,entry:false,sectors:['digital'],data:3,expired:true}
+];
+COURSES.forEach(c => { c.src = 'Passport to Earning'; c.kind = 'course'; c.sample = true; });
+const OPPS = [
+  {id:'o1',title:'Customer Care Trainee',org:'BrightLine Contact Centre',type:'job',skills:['customer','comms','digital-basics'],states:['lagos'],minAge:18,deadline:'2026-12-15',sectors:['customer']},
+  {id:'o2',title:'Data Entry Assistant (part-time, remote)',org:'Kora Data Services',type:'job',skills:['spreadsheets','digital-basics','comms'],remote:true,minAge:18,deadline:'2026-12-05',sectors:['digital','customer']},
+  {id:'o3',title:'Digital Skills Learnership',org:'Kano Tech Hub',type:'learnership',skills:['digital-basics','teamwork'],states:['kano'],minAge:16,deadline:'2026-11-30',sectors:['digital']},
+  {id:'o4',title:'Junior Social Media Assistant',org:'Zuma Media, Abuja',type:'job',skills:['social-media','design-basics','comms'],states:['fct'],minAge:18,deadline:'2026-12-20',sectors:['digital','fashion']},
+  {id:'o5',title:'Farm Extension Volunteer',org:'Oyo Young Farmers Network',type:'volunteer',skills:['agri-practice','comms'],states:['oyo'],minAge:16,deadline:'2026-12-10',sectors:['agri']},
+  {id:'o6',title:'Youth Community Survey Task',org:'Yoma community task, earns Zlto rewards',type:'task',skills:['digital-basics'],remote:true,minAge:15,deadline:'2026-11-28',sectors:['all']},
+  {id:'o7',title:'Retail Sales Associate',org:'Garden City Stores, Port Harcourt',type:'job',skills:['customer','pricing','comms'],states:['rivers'],minAge:18,deadline:'ongoing',sectors:['customer']},
+  {id:'o8',title:'Junior Developer Internship',org:'Lagos software studio',type:'job',skills:['coding-basics','teamwork'],states:['lagos'],minAge:18,deadline:'2026-12-01',linkBroken:true,sectors:['digital']},
+  {id:'o9',title:'Tailoring Apprenticeship',org:'Kurmi Market Tailors Cooperative',type:'apprenticeship',skills:['tailoring','pricing'],states:['kano'],minAge:15,deadline:'2027-01-15',sectors:['fashion'],informal:true},
+  {id:'o10',title:'Poultry Enterprise Apprenticeship',org:'Ibadan Agri-Enterprise Centre',type:'apprenticeship',skills:['poultry','bookkeeping'],states:['oyo','lagos'],minAge:16,deadline:'2027-01-10',sectors:['agri'],informal:true},
+  {id:'o11',title:'Mobile Money Agent Starter Programme',org:'Self-employment route',type:'self',skills:['customer','bookkeeping','digital-basics'],states:['all'],minAge:18,deadline:'2026-11-30',sectors:['customer'],informal:true},
+  {id:'i1',title:'Youth Venture Challenge 2026',org:'imaGen Ventures',type:'challenge',skills:['business-plan','pricing'],remote:true,minAge:15,deadline:'2026-12-31',sectors:['all'],src:'imaGen'},
+  {id:'i2',title:'Green Ideas Challenge',org:'imaGen Ventures',type:'challenge',skills:['business-plan','agri-practice'],remote:true,minAge:15,deadline:'2026-12-12',sectors:['agri'],src:'imaGen'},
+  {id:'i3',title:'Fashion Upcycling Challenge',org:'imaGen Ventures',type:'challenge',skills:['business-plan','tailoring'],remote:true,minAge:15,deadline:'2026-09-30',sectors:['fashion'],src:'imaGen'}
+];
+OPPS.push({id:'o12',title:'Remote Typing Job (₦50,000 a week)',org:'QuickCash Jobs',type:'job',skills:['digital-basics'],remote:true,minAge:16,deadline:'2026-12-08',sectors:['digital','customer'],desc:'Start today. Pay a ₦5,000 registration fee to receive your work.'});
+// Listings that ask young people for money are a common scam. Anything mentioning a fee, deposit or upfront payment is removed and flagged.
+const SCAM_RE = /\b(registration|application|processing|training|starter|joining|form)\s+fees?\b|\bpay\s+(a|the|to|for)\b|\bdeposit\b|\bsend\s+money\b|\bupfront\b|\bpay\s+before\b/i;
+OPPS.forEach(o => { o.src = o.src || 'Yoma'; o.kind = 'opp'; o.sample = true; o.scam = SCAM_RE.test(o.title + ' ' + (o.desc || '')); });
+const TYPE_LABEL = {other:'Opportunity',job:'Job',learnership:'Learnership',apprenticeship:'Apprenticeship',self:'Self-employment',volunteer:'Volunteering',task:'Yoma task',challenge:'imaGen challenge'};
+const PERSONAS = {
+  amina:{name:'Amina',creds:[{title:'Digital Literacy Essentials',src:'Passport to Earning',skills:['digital-basics','online-safety']}]},
+  tunde:{name:'Tunde',creds:[{title:'Digital Literacy Essentials',src:'Passport to Earning',skills:['digital-basics','online-safety']},{title:'Get Job-Ready: Work Readiness',src:'Passport to Earning',skills:['cv','interview','comms','teamwork']}]},
+  new:{name:'Young person #4821',creds:[]},
+  halima:{name:'Halima',full:'Halima Yusuf',creds:[]}   // the connected journey's persona; filled from the shared mock data by loadJourney()
+};
+const STATES = {lagos:'Lagos',kano:'Kano',fct:'FCT Abuja',oyo:'Oyo',rivers:'Rivers',other:'another state',online:'online only'};
+const FAC = {kano:'Hauwa at the Kano partner centre',lagos:'Tolu at the Yaba partner centre',fct:'Chinedu at the Abuja partner centre',oyo:'Bisi at the Ibadan partner centre',rivers:'Ibim at the Port Harcourt partner centre'};
+
+
+/* ---------- Server: live Yoma listings and AI ----------
+   The Pathfinder server (serve.mjs) syncs Yoma once a day and holds the Azure OpenAI keys.
+   This page only talks to /api/*. Opened as a file, it runs on the built-in sample data. */
+let dataMode = 'live';
+const LIVE = {status:'loading', source:null, opps:[], courses:[], metrics:null, fetchedAt:null, changes:null, error:null};
+const SERVER = {ok:false, ai:{provider:'none', chat:false, voice:false}, demoVoice:false};
+async function getJSON(path, ms){
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(path, {signal: ctl.signal, headers: {accept: 'application/json'}});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+// POST to the server; body is JSON or a Blob (audio). Throws on network failure or non-2xx.
+async function api(path, body, ms = 12000){
+  if (!SERVER.ok) throw new Error('server not reachable');
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const blob = body instanceof Blob;
+    const res = await fetch(path, {method:'POST', signal: ctl.signal,
+      headers: {'content-type': blob ? (body.type || 'audio/webm') : 'application/json'}, body: blob ? body : JSON.stringify(body)});
+    if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), {status: res.status});
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+const failMsg = e => t(e && e.status === 429 ? 'busy' : 'netFail');
+async function loadServer(){
+  LIVE.status = 'loading'; renderDataStatus();
+  if (location.protocol === 'file:') { LIVE.status = 'error'; LIVE.error = 'opened as a file'; return renderDataStatus(); }
+  const status = getJSON('/api/status', 8000).catch(() => null);
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    const res = await fetch('/api/listings', {signal: ctl.signal, headers: {accept: 'application/json'}}).finally(() => clearTimeout(timer));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    LIVE.fromCache = res.headers.get('x-pf-cache') === '1';
+    const l = await res.json();
+    Object.assign(LIVE, {source: l.source, opps: l.opps || [], courses: l.courses || [], metrics: l.metrics || null,
+      fetchedAt: l.fetchedAt || null, changes: l.changes || null, error: l.error || null});
+    LIVE.status = LIVE.opps.length ? 'ok' : 'empty';
+    SERVER.ok = true;
+  } catch (e) { LIVE.status = 'error'; LIVE.error = String(e.message || e); }
+  const st = await status;
+  if (st) { SERVER.ok = true; SERVER.ai = st.ai; SERVER.demoVoice = !!st.demoVoice; YOMA.login = !!st.yomaLogin; NEXT.proto = st.nextPrototype || null; }
+  renderDataStatus(); renderOffline();
+}
+const liveOn = () => dataMode === 'live' && LIVE.status === 'ok';
+const catalogue = () => liveOn()
+  ? {courses: [...COURSES, ...LIVE.courses], opps: [...LIVE.opps, ...OPPS.filter(o => o.src === 'imaGen')]}
+  : {courses: COURSES, opps: OPPS};
+const fmtTime = iso => new Date(iso).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+function renderDataStatus(){
+  const on = liveOn(), sub = $('#live-sub'), n = LIVE.opps.length + LIVE.courses.length;
+  $('#live-dot').classList.toggle('on', on && LIVE.source === 'live');
+  sub.textContent = LIVE.status === 'loading' ? 'connecting…'
+    : LIVE.status !== 'ok' ? 'not reachable'
+    : LIVE.source === 'live' ? `${n} listings · synced ${fmtTime(LIVE.fetchedAt)}${LIVE.changes ? ` · ${LIVE.changes.added} new` : ''}`
+    : LIVE.source === 'saved' ? `saved copy · ${LIVE.fetchedAt ? fmtTime(LIVE.fetchedAt) : ''}`
+    : 'server sample · Yoma not reached yet';
+  $('#data-badge').textContent = !on ? 'Prototype · sample listings'
+    : LIVE.source === 'live' ? 'Prototype · live Yoma listings' : LIVE.source === 'saved' ? 'Prototype · saved Yoma listings' : 'Prototype · sample listings';
+  const ai = SERVER.ai, chip = $('#ai-chip');
+  chip.textContent = ai.chat ? `${ai.provider === 'azure' ? 'Azure OpenAI' : 'AI (compatible API)'} on${ai.voice ? ' · voice' : ''}` : 'Off · rules & templates';
+  chip.classList.toggle('on', !!ai.chat);
+  $('#foot-data').textContent = on
+    ? (LIVE.source === 'live' ? `Yoma opportunities and courses are live from the public Yoma API, synced daily (last sync ${fmtTime(LIVE.fetchedAt)}).`
+      : LIVE.source === 'saved' ? (LIVE.error ? `Yoma couldn't be reached on the last sync, so this is the saved copy from ${LIVE.fetchedAt ? fmtTime(LIVE.fetchedAt) : 'earlier'}.` : `Yoma listings from the saved copy of ${LIVE.fetchedAt ? fmtTime(LIVE.fetchedAt) : 'the last sync'}; the next daily sync refreshes them.`)
+      : 'The server has not reached Yoma yet, so these are representative sample listings (not real).')
+      + ' Passport to Earning courses, imaGen challenges, personas and facilitators are still invented sample data.'
+    : 'All courses, openings, employers and facilitators shown are invented sample data for testing the flow. Prototype date is fixed at Monday 26 October 2026.'
+      + (dataMode === 'live' && LIVE.status !== 'ok' && LIVE.status !== 'loading'
+        ? (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:'
+          ? ` The Pathfinder server couldn't be reached (${LIVE.error || 'no listings'}); run "node serve.mjs" and open http://localhost:4173.`
+          : ' Live listings could not load, so these are sample listings.') : '');
+  const m = LIVE.metrics, st = $('#yoma-stats');
+  st.hidden = !(on && m && LIVE.source === 'live');
+  if (!st.hidden) st.innerHTML = `<span class="live-dot on"></span>Live on Yoma: <b>${esc(m.userCountDisplay)}</b> young people · <b>${esc(m.organizationCountDisplay)}</b> organisations · <b>${Number(m.opportunityCount).toLocaleString('en-GB')}</b> opportunities in <b>${esc(m.countryCount)}</b> countries`;
+}
+function renderOffline(){
+  const el = $('#offline'), L = T[(S && S.lang) || 'en'] || T.en;
+  el.hidden = navigator.onLine && !LIVE.fromCache;
+  el.textContent = navigator.onLine ? (L.slowData || T.en.slowData) : (L.offline || T.en.offline);
+}
+
+/* ---------- Words (English + Nigerian Pidgin) ---------- */
+const T = {
+ en:{
+  guardianQ:"Because you're under 18, a parent or guardian needs to agree before I save anything. In the full version I'll text them a code to confirm.\n\nDoes your parent or guardian agree?",
+  guardianYes:"Thank you. I'll keep your plan simple and safe, and only use reviewed messages.",
+  guardianNo:"That's fine. Nothing has been saved. When they agree, send Hi to start again. You can still look at opportunities on Yoma.",
+  neverPay:"Never pay to apply. Real openings are free. If anyone asks you for money, tap Report or reply REPORT {n}.",
+  safeInPerson:"Going in person? Meet in a public place, go in daylight and tell someone you trust where you're going.",
+  minorInPerson:"You're under 18, so bring a parent or guardian to the first visit.",
+  reported:"Thanks for telling me. I've hidden it from your plan and sent it to the GenU team to check. Here's your updated plan.",
+  reportedOld:"Thanks. That listing has been sent to the GenU team to check.",
+  urgent:"It sounds like you might not be safe. If you're in danger right now, call 112. It's free.\n\nI've asked {fac} to contact you today. You're not alone, and you did the right thing by telling me.",
+  welcomeBack:"Welcome back. There's a saved Pathfinder plan on this phone. Is it yours?",
+  resumed:"Here's where you left off.",
+  fbQ:"Quick question: is this plan useful to you?", fbThanks:"Thank you. That helps us make Pathfinder better.",
+  zlto:"This one also earns you {z} Zlto on Yoma once it's verified.",
+  neverPaySms:"Never pay to apply. Real openings are free. If anyone asks you for money, reply REPORT {n}.",
+  share:"Send my plan on WhatsApp", shareHead:"My Pathfinder plan", report:"Report", smsReport:"If anything looks wrong or asks for money, reply REPORT and the step number.",
+  workQ:"Tell me about work you already do, even if it's informal: selling, fixing phones, farming, cooking, hair, helping at a family shop... It all counts as experience.",
+  workType:"Type a few words about the work you do.",
+  workVoice:"I'm listening. Tap the red button to stop when you're done (up to 1 minute). Don't say your name or phone number.",
+  workThinking:"Let me look at that...", workHeard:"I heard: \"{text}\"", workFound:"From this, you already have these skills:", workConfirm:"Is that right?",
+  workSaved:"Great. These count as skills you have, so your plan won't make you learn them again.",
+  workNone:"I couldn't pick out skills from that. You can try again with a bit more detail, or skip.",
+  voiceFail:"I couldn't hear that clearly. Try again somewhere quieter, or type it instead.", voiceOff:"Voice notes aren't available right now. Please type it instead.",
+  micDenied:"I can't use the microphone. Please allow it in your browser, or type instead.", micWhen:"Voice notes work when Pathfinder asks about the work you do.",
+  netFail:"I couldn't reach Pathfinder's server. Check your connection, or skip this for now.",
+  recording:"Recording… tap the red button to stop", skillsTitle:"Skills I have", skillsShare:"Send my skills on WhatsApp", fromWork:"from your own work",
+  understood:"Understood as: {opt}", tagStart:"Start here", tagLearn:"Learn here", tagApply:"Apply here", stTodo:"To do", stDoing:"In progress", stDone:"Done",
+  step:"Step", openOn:"Open on {p}", oneSkill:"the one skill", allSkills:"all {m} skills", cert1:"1 certificate", certN:"{n} certificates",
+  facDefault:"a GenU Nigeria facilitator", whatNext:"What next?", shareNote:"No name or phone number is included.",
+  caseCode:"Your case number is {code}. Quote it if you call or visit the partner centre.", caseLater:"I'll pass this on to a facilitator as soon as you're back online.",
+  rLearnExtra:"This builds job-ready skills that help with every application: {skills}.",
+  backpackQ:"🎒 Want to activate your Skills Backpack?\n\nIt keeps the certificates you earn, the skills you learn and your Pathfinder plan in one place, on your Youth Identity (YoID).\n\nYour information is private, secure, and only shared with your permission.", backpackMore:"Your Skills Backpack helps you:\n✅ Keep your certificates safe, so you never lose them.\n✅ Show employers what you can do, with skills from trusted programmes like FunDoo and Yoma.\n✅ Find learning and earning opportunities that match you on yoma.world.\n🔒 You decide when and if you share it.\n\nReady to activate it?", backpackYes:"🎒 Your Skills Backpack is ready! Every step you finish can be added to it.", backpackNo:"That's fine. Nothing goes in a Skills Backpack. Your plan is still saved on your phone.", backpackUnder16:"Skills Backpacks on YoID start at 16, so I'll keep your plan on your phone for now.", yoidAdded:"Added to your Skills Backpack (YoID): {what}", yoidSkills:"{n} skills from your own work (self-declared)", yoidPlan:"your {n}-step Pathfinder plan", yoidCourse:"finished \"{title}\"", yoidApplied:"applied to {n} openings",
+  nextProto:"Next: continue in {name}",
+  goalIs:"Goal:", handoffFrom:"From {name}", handoffTo:"Handing on to {name}", sigVerified:"Verified on Yoma",
+  goalFromJourney:"From {name}: your goal is \"{goal}\". I'll plan around the opportunity you found there.",
+  sizeQ:"How big a plan do you want? More steps means more courses and more places to apply.",
+  applyTitleBest:"Apply to one or more of these", applyTitleNow:"Apply now: you already have the skills", applyTitleLater:"Apply after your courses", applyTitleEarn:"Earn while you learn",
+  rApplyBest:"These fit your goal {where}. Applying to several gives you a better chance.",
+  rApplyNow:"You already have the skills these ask for, so you can apply straight away. Apply to more than one.",
+  rApplyLater:"These ask for {skills}, which your courses cover. Apply once you've finished them.",
+  rApplyEarn:"Ways to earn or build experience while you learn. Some work from your phone.",
+  applyManyQ:"Week {w} check-in. Step {s} has {n} openings. How many have you applied to?",
+  appliedSome:"Great! Applying to more than one gives you a better chance. Keep going.",
+  whichStep:"Which step do you want to change?",
+  moreOpenings:"Here are more openings that fit you. Applying to several gives you a better chance:",
+  noMoreOpenings:"That's every good match I have right now. New ones arrive every day, so check back soon.",
+  afterQ:"You've finished your plan. What would you like to do next?",
+  nextPlanIntro:"Here's your next plan. It builds on the skills you've just gained.",
+  savedLocal:"Saved on this phone. I'll check in every Monday to see how it's going.",
+  savedYoma:"Saved to your Yoma account ({n} opportunities) and on this phone. I'll check in every Monday.",
+  profileYoma:"Would you like to connect your Yoma account? I'll read your skills so I don't repeat what you've done, and I can save your plan to Yoma.",
+  yomaConnected:"Connected to Yoma. I found {n} skills on your profile and I'll build on them.",
+  yomaFailed:"I couldn't connect to your Yoma account just now. Let's continue without it.",
+  offline:"You're offline. Your saved plan and the last listings still work.", slowData:"Slow connection: showing the listings saved on this phone.",
+  busy:"Lots of people are using Pathfinder right now. Please try again in a minute.", sigEarn:"Earn now", sigPhone:"Do it on your phone", sigNoCert:"No certificate needed",
+  greet:"Hi, I'm Pathfinder from GenU. I turn your goal into 3 clear steps: one to start, one to learn and one to apply. It takes about 5 minutes.",
+  age:"Before we start: I only save your answers, your plan and your progress. Reply DELETE at any time to erase them.\n\nHow old are you?",
+  under15:"Pathfinder is for young people aged 15 to 24. Please ask a teacher or parent about programmes for your age. Reply RESTART to begin again.",
+  over24:"Pathfinder is built for people aged 15 to 24, so the openings I can see may not fit you. You can still browse every opportunity on Yoma. Reply RESTART to begin again.",
+  profile:"Can I look at the courses and certificates on your Yoma profile? It helps me skip what you've already done.",
+  profileFound:"I found {n} on your Yoma profile:\n{list}\nI'll build on these.",
+  profileEmpty:"Your Yoma profile has no courses yet, so we'll start from the beginning.",
+  profileSkip:"No problem. I'll plan from your answers only.",
+  goal:"What's your main goal right now?", sector:"What kind of work interests you?", state:"Which state do you live in?",
+  hours:"How many hours a week can you spend on this?", data:"How much mobile data can you use for learning?",
+  building:"Checking today's live courses and openings for you...",
+  planIntro:"Here is your plan. Every step says why I picked it, and you can swap any step.",
+  planWeak:"I couldn't find a strong match for your answers today, so this is the closest plan I have. A facilitator can help you look further.",
+  tight:"Heads up: applications close on {date}, before you'd finish steps 1 and 2 (about {weeks} weeks). You can apply now and keep learning.",
+  planAsk:"What would you like to do?",
+  saved:"Saved to your Yoma profile. I'll check in every Monday to see how it's going.",
+  swapped:"Done. Here's your updated plan.",
+  swappedApply:"Done. Changing where you apply also changes what you need to learn, so steps 1 and 2 were updated too.",
+  noMore:"That's the only good match I have for this step right now. I'd rather tell you than suggest something that doesn't fit.",
+  rejectWhy:"Sorry it doesn't fit. What's the main problem?",
+  lessTime:"I've made a lighter plan for {h} hours a week.", minTime:"This is already the lightest plan I can make. A facilitator could help find something shorter.",
+  ciQ:"Week {w} check-in. Did you finish Step {n}: {title}?",
+  ciDone:"Well done! Your certificate will show on your Yoma profile and counts towards your next step.",
+  ciNext:"Next up is Step {n}: {title}.",
+  ciDoing:"Good. Try one short lesson today, about 30 minutes. You can download lessons on Wi-Fi and study without data.",
+  ciStall:"That's okay. Let's make it smaller: open the course and finish just the first lesson this week.",
+  applyQ:"Week {w} check-in. Have you applied to {title}?",
+  applied:"Great! I've marked it as Applied on your Yoma profile, so it doesn't get lost once you leave the site.",
+  complete:"You've finished all 3 steps. Your plan and application are saved on Yoma. When you hear back, tell me and I'll help you plan what comes next.",
+  handoff:"I've asked {fac} to message you within 2 working days. If you meet, it will be at the partner centre, never somewhere private. Your plan stays saved.",
+  fallback:"I work best with the buttons. Tap an option, or reply with its number.",
+  deleted:"Done. Your answers and plan have been deleted. Send Hi to start again.",
+  bye:"Good luck! Send Hi any time to make a new plan.",
+  rStart:"Recommended because it has no entry requirements and fits your {h} hours a week.",
+  rStartPre:"Recommended because it teaches {skill}, which you need before Step 2, and has no entry requirements.",
+  rStartProfile:"Recommended because employers see your Yoma profile first, and it takes about an hour.",
+  rLearn:"Recommended because {org} is looking for {skills}. This course covers {n} of the {m} skills you're missing.",
+  rLearnAll:"Recommended because {org} is looking for {skills}, and this course covers {all} you're missing.",
+  rLearnReady:"Your Yoma profile already shows the skills this opening asks for. This sharpens your CV and interview.",
+  rApply:"Recommended because it's {where}, you're eligible at {age}, and it closes on {date}.",
+  rApplyOpen:"Recommended because it's {where}, it matches what you want to do, and it's open now with no closing date.",
+  openNow:"open now", noMatch:"I couldn't find an opening that fits your answers today. I'd rather tell you than send you something that won't work.",
+  whereState:"in {state}", whereOnline:"online", whereAll:"open in every state",
+  hrs:"{h} hrs", weeks:"about {w} wk", closes:"closes {d}", planTitle:"Your Pathfinder plan", why:"Why: ",
+  informal:"Informal and self-employment routes count."
+ },
+ pcm:{
+  guardianQ:"Because you never reach 18, your parent or guardian must agree before I save anything. For the full version I go send them code make dem confirm.\n\nYour parent or guardian agree?",
+  guardianYes:"Thank you. I go keep your plan simple and safe, and I go use only messages wey dem don check.",
+  guardianNo:"No wahala. I never save anything. When dem agree, send Hi make we start again. You still fit check opportunities for Yoma.",
+  neverPay:"No pay money to apply. Real openings dey free. If anybody ask you for money, tap Report or send REPORT {n}.",
+  safeInPerson:"You go go there? Meet for open place, go during day and tell person wey you trust where you dey go.",
+  minorInPerson:"You never reach 18, so carry your parent or guardian go the first visit.",
+  reported:"Thank you say you tell me. I don comot am from your plan and send am to GenU team make dem check. See your new plan.",
+  reportedOld:"Thank you. I don send that listing to GenU team make dem check am.",
+  urgent:"E be like say you no dey safe. If danger dey now now, call 112. E free.\n\nI don ask {fac} make dem reach you today. You no dey alone, and you do well say you tell me.",
+  welcomeBack:"Welcome back. One Pathfinder plan dey saved for this phone. Na your own?",
+  resumed:"See where you stop.",
+  fbQ:"Small question: this plan go help you?", fbThanks:"Thank you. E go help us make Pathfinder better.",
+  zlto:"This one go also give you {z} Zlto for Yoma when dem verify am.",
+  neverPaySms:"No pay money to apply. Real openings dey free. If anybody ask you for money, send REPORT {n}.",
+  share:"Send my plan for WhatsApp", shareHead:"My Pathfinder plan", report:"Report", smsReport:"If anything no look correct or dem ask for money, send REPORT and the step number.",
+  workQ:"Tell me about work wey you don dey do, even if na informal: selling, fixing phone, farm work, cooking, hair, helping for family shop... E all count as experience.",
+  workType:"Type small about the work wey you dey do.",
+  workVoice:"I dey listen. Tap the red button to stop when you finish (up to 1 minute). No talk your name or phone number.",
+  workThinking:"Make I check am...", workHeard:"I hear: \"{text}\"", workFound:"From wetin you talk, you don get these skills:", workConfirm:"Na so?",
+  workSaved:"Correct. These ones na skills wey you get, so your plan no go make you learn am again.",
+  workNone:"I no fit see skill for wetin you talk. Try again with small more detail, or skip am.",
+  voiceFail:"I no hear am well. Try again for quiet place, or type am.", voiceOff:"Voice note no dey work now. Abeg type am.",
+  micDenied:"I no fit use the microphone. Abeg allow am for your browser, or type am.", micWhen:"Voice note dey work when Pathfinder ask about the work wey you dey do.",
+  netFail:"I no fit reach Pathfinder server. Check your network, or skip this one for now.",
+  recording:"I dey record… tap the red button to stop", skillsTitle:"Skills wey I get", skillsShare:"Send my skills for WhatsApp", fromWork:"from your own work",
+  understood:"I understand am as: {opt}", openOn:"Open for {p}", cert1:"one certificate", certN:"{n} certificates",
+  facDefault:"one GenU Nigeria facilitator", whatNext:"Wetin next?", shareNote:"E no get name or phone number inside.",
+  caseCode:"Your case number na {code}. Tell dem this number if you call or go the partner centre.", caseLater:"I go send am to facilitator once network come back.",
+  rLearnExtra:"This one go build job-ready skills wey go help every application: {skills}.",
+  backpackQ:"🎒 You wan open your Skills Backpack?\n\nE dey keep the certificates you get, the skills you learn and your Pathfinder plan for one place, for your Youth Identity (YoID).\n\nYour information dey private, e safe, and nobody go see am unless you allow am.", backpackMore:"Your Skills Backpack go help you:\n✅ Keep your certificates safe, so you no go lose dem.\n✅ Show employers wetin you sabi, with skills from programmes wey people trust like FunDoo and Yoma.\n✅ Find learning and earning opportunities wey fit you for yoma.world.\n🔒 Na you go decide if and when you share am.\n\nYou ready to open am?", backpackYes:"🎒 Your Skills Backpack don ready! Every step wey you finish fit enter am.", backpackNo:"No wahala. Nothing go enter Skills Backpack. Your plan still dey your phone.", backpackUnder16:"Skills Backpack for YoID na from 16 years, so I go keep your plan for your phone for now.", yoidAdded:"E don enter your Skills Backpack (YoID): {what}", yoidSkills:"{n} skills from your own work (you talk am yourself)", yoidPlan:"your {n}-step Pathfinder plan", yoidCourse:"you finish \"{title}\"", yoidApplied:"you apply for {n} openings",
+  nextProto:"Next: continue for {name}",
+  goalIs:"Goal:", handoffFrom:"From {name}", handoffTo:"We dey pass am to {name}", sigVerified:"Yoma don check am",
+  goalFromJourney:"From {name}: your goal na \"{goal}\". I go plan around the opportunity wey you find there.",
+  sizeQ:"How big you want your plan? More steps mean more courses and more places to apply.",
+  applyTitleBest:"Apply for one or more of these", applyTitleNow:"Apply now: you don get the skills", applyTitleLater:"Apply after your courses", applyTitleEarn:"Make money while you dey learn",
+  rApplyBest:"These ones fit your goal {where}. If you apply for plenty, your chance go better.",
+  rApplyNow:"You don get the skills wey these ones want, so you fit apply now now. Apply for more than one.",
+  rApplyLater:"These ones want {skills}, wey your courses go teach you. Apply when you finish dem.",
+  rApplyEarn:"Ways to make money or get experience while you dey learn. Some fit work for your phone.",
+  applyManyQ:"Week {w} check-in. Step {s} get {n} openings. How many you don apply for?",
+  appliedSome:"Correct! If you apply for plenty, your chance go better. No stop.",
+  whichStep:"Which step you wan change?",
+  moreOpenings:"See more openings wey fit you. If you apply for plenty, your chance go better:",
+  noMoreOpenings:"Na all the good ones wey I get be this now. New ones dey come every day, so check back soon.",
+  afterQ:"You don finish your plan. Wetin you wan do next?",
+  nextPlanIntro:"See your next plan. E build on top the skills wey you just get.",
+  savedLocal:"I don save am for this phone. Every Monday I go check how e dey go.",
+  savedYoma:"I don save am for your Yoma account ({n} opportunities) and for this phone. I go check you every Monday.",
+  profileYoma:"You wan connect your Yoma account? I go read your skills so I no go repeat wetin you don do, and I fit save your plan for Yoma.",
+  yomaConnected:"Yoma don connect. I see {n} skills for your profile and I go build on top am.",
+  yomaFailed:"I no fit connect your Yoma account now. Make we continue without am.",
+  offline:"Network no dey. Your saved plan and the last listings still dey work.", slowData:"Network slow: I dey show the listings wey dey saved for this phone.",
+  busy:"Plenty people dey use Pathfinder now. Abeg try again after one minute.", sigEarn:"Make money now", sigPhone:"Do am for your phone", sigNoCert:"No need certificate",
+  greet:"How far! I be Pathfinder from GenU. I go help you turn your goal into 3 clear steps: one to start, one to learn, one to apply. E go take like 5 minutes.",
+  age:"Before we start: I go keep only your answers, your plan and how far you don go. Send DELETE anytime make I clear am.\n\nHow old you be?",
+  under15:"Pathfinder na for young people wey dey 15 reach 24. Abeg ask your teacher or parent about programme for your age. Send RESTART to start again.",
+  over24:"Pathfinder na for people wey dey 15 reach 24, so the openings wey I see fit no fit you. You still fit check all opportunities for Yoma. Send RESTART to start again.",
+  profile:"You allow make I check the courses and certificates wey dey your Yoma profile? E go help me skip wetin you don already do.",
+  profileFound:"I see {n} for your Yoma profile:\n{list}\nI go build on top am.",
+  profileEmpty:"Your Yoma profile never get any course, so we go start from beginning.",
+  profileSkip:"No wahala. I go use only your answers.",
+  goal:"Wetin be your main goal now?", sector:"Which kind work dey interest you?", state:"Which state you dey?",
+  hours:"How many hours for one week you fit put for this?", data:"How much data you fit use for learning?",
+  building:"I dey check the courses and openings wey dey live today...",
+  planIntro:"See your plan. Each step get reason why I pick am, and you fit change any one.",
+  planWeak:"I no see strong match for your answers today, so na the closest plan be this. Facilitator fit help you find more.",
+  tight:"Hear this: application go close {date}, before you finish step 1 and 2 (like {weeks} weeks). You fit apply now and dey learn dey go.",
+  planAsk:"Wetin you wan do?",
+  saved:"I don save am for your Yoma profile. Every Monday I go check how e dey go.",
+  swapped:"E don do. See your new plan.",
+  swappedApply:"E don do. Because the place wey you go apply change, wetin you need learn change too, so I update step 1 and 2.",
+  noMore:"Na only this one fit this step now. Better I tell you than make I give you wetin no fit you.",
+  rejectWhy:"Sorry say e no fit you. Wetin be the main problem?",
+  lessTime:"I don make lighter plan for {h} hours for one week.", minTime:"This one na the lightest plan wey I fit make. Facilitator fit help find shorter one.",
+  ciQ:"Week {w} check-in. You don finish Step {n}: {title}?",
+  ciDone:"Well done! Your certificate go show for your Yoma profile and e go help your next step.",
+  ciNext:"Next one na Step {n}: {title}.",
+  ciDoing:"Good. Try do one small lesson today, like 30 minutes. You fit download lessons when you get Wi-Fi and read am without data.",
+  ciStall:"No wahala. Make we reduce am: open the course and finish only the first lesson this week.",
+  applyQ:"Week {w} check-in. You don apply for {title}?",
+  applied:"Correct! I don mark am as Applied for your Yoma profile, so e no go lost when you comot the site.",
+  complete:"You don finish all 3 steps. Your plan and application dey saved for Yoma. When you hear from them, tell me and I go help you plan the next thing.",
+  handoff:"I don tell {fac} make dem message you inside 2 working days. If una meet, na for the partner centre, no be private place. Your plan still dey saved.",
+  fallback:"I sabi buttons pass. Tap one option, or send the number.",
+  deleted:"E don do. I don delete your answers and plan. Send Hi to start again.",
+  bye:"Good luck! Send Hi anytime to make new plan.",
+  rStart:"I pick am because e no need any requirement and e fit your {h} hours for one week.",
+  rStartPre:"I pick am because e teach {skill}, wey you need before Step 2, and e no need any requirement.",
+  rStartProfile:"I pick am because employers dey look your Yoma profile first, and e go take like one hour.",
+  rLearn:"I pick am because {org} want people wey sabi {skills}. This course cover {n} out of the {m} skill wey you still need.",
+  rLearnAll:"I pick am because {org} want people wey sabi {skills}, and this course cover {all} wey you still need.",
+  rLearnReady:"Your Yoma profile don show say you get the skills wey this opening want. This one go sharpen your CV and interview.",
+  rApply:"I pick am because e dey {where}, you qualify for {age}, and e go close {date}.",
+  rApplyOpen:"I pick am because e dey {where}, e match wetin you wan do, and e dey open now, no closing date.",
+  openNow:"dey open now", noMatch:"I no see any opening wey fit your answers today. Better I tell you than make I give you wetin no go work.",
+  whereState:"for {state}", whereOnline:"online", whereAll:"open for every state",
+  hrs:"{h} hrs", weeks:"like {w} wk", closes:"close {d}", planTitle:"Your Pathfinder plan", why:"Why: ",
+  informal:"Informal work and self-employment count."
+ }
+};
+const O = {
+  lang:[{v:'en',en:'English'},{v:'pcm',en:'Naija Pidgin'},{v:'ha',en:'Hausa'},{v:'yo',en:'Yorùbá'}],
+  age:[...Array.from({length:10},(_,i)=>({v:15+i,en:String(15+i),pcm:String(15+i)})),{v:14,en:'Under 15',pcm:'Under 15'},{v:25,en:'25+',pcm:'25+'}],
+  profile:[{v:true,en:'Yes, use my profile',pcm:'Yes, check am'},{v:false,en:'No, skip',pcm:'No, skip am'}],
+  goal:[{v:'job',en:'Get a job',pcm:'Find work'},{v:'earn',en:'Earn money now',pcm:'Make money now'},{v:'skills',en:'Learn new skills',pcm:'Learn new skill'},{v:'business',en:'Start a business',pcm:'Start business'},{v:'notsure',en:"I'm not sure",pcm:'I never sure'}],
+  sector:[{v:'digital',en:'Digital & tech',pcm:'Digital & tech'},{v:'customer',en:'Customer service & sales',pcm:'Customer service & sales'},{v:'agri',en:'Farming & agribusiness',pcm:'Farm work & agribusiness'},{v:'fashion',en:'Fashion & beauty',pcm:'Fashion & beauty'},{v:'notsure',en:'Not sure yet',pcm:'I never decide'}],
+  state:[{v:'lagos',en:'Lagos',pcm:'Lagos'},{v:'kano',en:'Kano',pcm:'Kano'},{v:'fct',en:'FCT Abuja',pcm:'FCT Abuja'},{v:'oyo',en:'Oyo',pcm:'Oyo'},{v:'rivers',en:'Rivers',pcm:'Rivers'},{v:'other',en:'Another state',pcm:'Another state'},{v:'online',en:'Online only',pcm:'Online only'}],
+  hours:[{v:2,en:'1–2 hours',pcm:'1–2 hours'},{v:4,en:'3–5 hours',pcm:'3–5 hours'},{v:8,en:'6–10 hours',pcm:'6–10 hours'},{v:12,en:'More than 10',pcm:'Pass 10 hours'}],
+  data:[{v:'low',en:'Very little (texts only)',pcm:'Small (na text only)'},{v:'some',en:'Some (a few short videos)',pcm:'Small-small video'},{v:'plenty',en:'Plenty (Wi-Fi or big bundle)',pcm:'Plenty (Wi-Fi or big bundle)'}],
+  plan:[{v:'save',en:'Save my plan',pcm:'Save my plan'},{v:'change',en:'Change a step',pcm:'Change one step'},{v:'more',en:'Show more openings',pcm:'Show me more openings'},{v:'reject',en:'None of these fit',pcm:'None fit me'}],
+  size:[{v:3,en:'Quick: 3 steps',pcm:'Small: 3 steps'},{v:5,en:'Bigger: 5 steps',pcm:'Bigger: 5 steps'},{v:7,en:'Full: 7 steps',pcm:'Full: 7 steps'}],
+  applyMany:[{v:0,en:'None yet',pcm:'I never apply'},{v:1,en:'One',pcm:'One'},{v:2,en:'Two or more',pcm:'Two or more'},{v:'help',en:'I need help',pcm:'I need help'}],
+  after:[{v:'next',en:'Make my next plan',pcm:'Make my next plan'},{v:'more',en:'Show me more openings',pcm:'Show me more openings'},{v:'person',en:'Talk to a person',pcm:'I wan talk to person'},{v:'done',en:"That's all for now",pcm:'Na all for now'}],
+  profileYoma:[{v:'yoma',en:'Connect my Yoma account',pcm:'Connect my Yoma account'},{v:false,en:'Skip',pcm:'Skip am'}],
+  reject:[{v:'time',en:'Too much time',pcm:'E go take too much time'},{v:'kind',en:'Wrong kind of work',pcm:'No be the work I want'},{v:'place',en:'Wrong place',pcm:'The place no good'},{v:'person',en:'Talk to a person',pcm:'I wan talk to person'}],
+  ci:[{v:'done',en:'Yes, finished',pcm:'Yes, I don finish'},{v:'doing',en:'Still working on it',pcm:'I still dey do am'},{v:'not',en:'Not started',pcm:'I never start'},{v:'help',en:'I need help',pcm:'I need help'}],
+  apply:[{v:'applied',en:'Yes, I applied',pcm:'Yes, I don apply'},{v:'not',en:'Not yet',pcm:'Not yet'},{v:'help',en:'I need help',pcm:'I need help'}],
+  guardian:[{v:true,en:'Yes, they agree',pcm:'Yes, dem agree'},{v:false,en:'Not yet',pcm:'Not yet'}],
+  backpack:[{v:true,en:'Yes, activate it',pcm:'Yes, open am'},{v:'more',en:'Tell me more',pcm:'Tell me more'},{v:false,en:'Not now',pcm:'Not now'}],
+  backpack2:[{v:true,en:'Yes, activate it',pcm:'Yes, open am'},{v:false,en:'Not now',pcm:'Not now'}],
+  resume:[{v:'yes',en:'Yes, continue',pcm:'Yes, continue'},{v:'no',en:'No, start a new plan',pcm:'No, start new plan'}],
+  fb:[{v:'yes',en:'Yes, very',pcm:'Yes, well well'},{v:'bit',en:'A bit',pcm:'Small'},{v:'no',en:'Not really',pcm:'No really'}],
+  work:[{v:'voice',en:'Record a voice note',pcm:'Record voice note'},{v:'type',en:'Type it',pcm:'Type am'},{v:'skip',en:'Skip',pcm:'Skip am'}],
+  workOk:[{v:'yes',en:"Yes, that's right",pcm:'Yes, na so'},{v:'again',en:'Say it again',pcm:'Talk am again'},{v:'skip',en:'Skip',pcm:'Skip am'}],
+  end:[{v:'new',en:'Make a new plan',pcm:'Make new plan'},{v:'done',en:"That's all for now",pcm:'Na all for now'}]
+};
+const LABEL = {lang:{en:'English',pcm:'Naija Pidgin',ha:'Hausa',yo:'Yorùbá'}};
+/* ---------- Hausa and Yoruba (written for this prototype; need native-speaker review) ---------- */
+T.ha = {
+  greet:"Sannu, ni ne Pathfinder daga GenU. Ina juya burinka zuwa matakai 3 masu sauƙi: ɗaya don farawa, ɗaya don koyo, ɗaya kuma don nema. Zai ɗauki kusan minti 5.",
+  reviewNote:"Rubutun Hausa sabo ne kuma masu magana da harshen suna duba shi. Kana iya amsa da kowane harshe.",
+  age:"Kafin mu fara: Ina ajiye amsoshinka, shirinka da ci gabanka kawai. Aika DELETE a kowane lokaci don goge su.\n\nShekarunka nawa?",
+  under15:"Pathfinder na matasa ne masu shekaru 15 zuwa 24. Don Allah ka tambayi malami ko iyaye game da shirye-shirye na shekarunka. Aika RESTART don sake farawa.",
+  over24:"An gina Pathfinder don masu shekaru 15 zuwa 24, don haka damar da nake gani ba za su dace da kai ba. Har yanzu kana iya duba duk damammaki a Yoma. Aika RESTART don sake farawa.",
+  guardianQ:"Saboda shekarunka ba su kai 18 ba, iyaye ko mai kula da kai dole su amince kafin in ajiye komai. A cikakken tsarin zan aika musu da lamba don tabbatarwa.\n\nShin iyayenka ko mai kula da kai sun amince?",
+  guardianYes:"Na gode. Zan kiyaye shirinka mai sauƙi kuma amintacce, kuma zan yi amfani da saƙonnin da aka duba kawai.",
+  guardianNo:"Ba komai. Ban ajiye komai ba. Idan sun amince, aika Hi don sake farawa. Har yanzu kana iya duba damammaki a Yoma.",
+  profile:"Zan iya duba kwasa-kwasai da takardun shaida a bayananka na Yoma? Zai taimaka min in tsallake abin da ka riga ka yi.",
+  profileFound:"Na sami {n} a bayananka na Yoma:\n{list}\nZan gina a kansu.", profileEmpty:"Bayananka na Yoma ba su da kwasa-kwasai tukuna, don haka za mu fara daga farko.",
+  profileSkip:"Babu matsala. Zan tsara daga amsoshinka kawai.",
+  workQ:"Faɗa min aikin da kake yi yanzu, ko da ba na hukuma ba ne: sayar da kaya, gyaran waya, noma, girki, kitso, taimakawa a shagon iyali... Duk yana da daraja a matsayin ƙwarewa.",
+  workType:"Rubuta 'yan kalmomi game da aikin da kake yi.",
+  workVoice:"Ina saurare. Danna maɓallin ja don tsayawa idan ka gama (har minti 1). Kada ka faɗi sunanka ko lambar wayarka.",
+  workThinking:"Bari in duba...", workHeard:"Na ji: \"{text}\"", workFound:"Daga wannan, ka riga ka mallaki waɗannan ƙwarewa:", workConfirm:"Haka ne?",
+  workSaved:"Madalla. Waɗannan ƙwarewa ne da kake da su, don haka shirinka ba zai sa ka sake koyon su ba.",
+  workNone:"Ban iya gano ƙwarewa daga wannan ba. Kana iya sake gwadawa da ƙarin bayani, ko ka tsallake.",
+  voiceFail:"Ban ji sosai ba. Sake gwadawa a wuri mai shiru, ko ka rubuta.", voiceOff:"Saƙon murya ba ya aiki yanzu. Don Allah ka rubuta.",
+  micDenied:"Ba zan iya amfani da makirufo ba. Don Allah ka ba da izini a burauzarka, ko ka rubuta.", micWhen:"Saƙon murya yana aiki idan Pathfinder ya tambaye ka game da aikinka.",
+  netFail:"Ban iya isa sabar Pathfinder ba. Duba haɗin intanet ɗinka, ko ka tsallake wannan yanzu.",
+  recording:"Ana nadawa… danna maɓallin ja don tsayawa", skillsTitle:"Ƙwarewar da nake da su", skillsShare:"Aika ƙwarewata ta WhatsApp", fromWork:"daga aikinka",
+  understood:"Na fahimta: {opt}",
+  goal:"Menene babban burinka yanzu?", sector:"Wane irin aiki kake so?", state:"A wace jiha kake zaune?",
+  hours:"Awa nawa a mako za ka iya bayarwa?", data:"Data nawa za ka iya amfani da ita don koyo?",
+  building:"Ina duba kwasa-kwasai da damammaki na yau...",
+  planIntro:"Ga shirinka. Kowane mataki ya faɗi dalilin da ya sa na zaɓe shi, kuma kana iya canza kowane mataki.",
+  planWeak:"Ban sami cikakken dacewa da amsoshinka yau ba, don haka wannan shi ne shiri mafi kusa. Mai taimako zai iya taimaka maka ka ƙara nema.",
+  tight:"Ka lura: za a rufe nema a {date}, kafin ka gama mataki na 1 da 2 (kusan mako {weeks}). Kana iya nema yanzu ka ci gaba da koyo.",
+  planAsk:"Me kake so ka yi?", saved:"An ajiye a bayananka na Yoma. Zan duba ka kowace Litinin don ganin yadda ake ciki.",
+  swapped:"An gama. Ga sabon shirinka.", swappedApply:"An gama. Canza inda za ka nema yana canza abin da kake buƙatar koya, don haka an sabunta mataki na 1 da 2 ma.",
+  noMore:"Wannan ne kaɗai dacewa mai kyau da nake da shi don wannan mataki yanzu. Gara in faɗa maka da in ba ka abin da bai dace ba.",
+  rejectWhy:"Yi haƙuri bai dace ba. Menene babbar matsalar?", lessTime:"Na yi shiri mafi sauƙi na awa {h} a mako.",
+  minTime:"Wannan shi ne shiri mafi sauƙi da zan iya yi. Mai taimako zai iya taimakawa a sami abu mafi gajarta.",
+  ciQ:"Dubawa ta mako {w}. Ka gama Mataki na {n}: {title}?", ciDone:"Madalla! Takardar shaidarka za ta bayyana a bayananka na Yoma kuma za ta taimaka a mataki na gaba.",
+  ciNext:"Na gaba shi ne Mataki na {n}: {title}.", ciDoing:"Da kyau. Gwada ɗan darasi guda yau, kusan minti 30. Kana iya sauke darussa idan kana da Wi-Fi ka karanta ba tare da data ba.",
+  ciStall:"Ba komai. Mu rage shi: buɗe kwas ɗin ka gama darasi na farko kawai a wannan makon.", applyQ:"Dubawa ta mako {w}. Ka nemi {title}?",
+  applied:"Madalla! Na yi masa alama Applied a bayananka na Yoma, don kada ya ɓace.",
+  complete:"Ka gama dukkan matakai 3. Shirinka da neman da ka yi an ajiye su a Yoma. Idan ka ji amsa, faɗa min zan taimaka maka da shirin na gaba.",
+  handoff:"Na roƙi {fac} su aika maka da saƙo cikin kwanakin aiki 2. Idan kun haɗu, zai kasance a cibiyar abokan hulɗa, ba a wuri na sirri ba. Shirinka yana nan a ajiye.",
+  fallback:"Na fi aiki da maɓallan. Danna zaɓi, ko aika lambarsa.", deleted:"An gama. An goge amsoshinka da shirinka. Aika Hi don sake farawa.",
+  bye:"Allah ya taimaka! Aika Hi a kowane lokaci don yin sabon shiri.",
+  rStart:"An ba da shawara saboda ba ya buƙatar wani sharaɗi kuma ya dace da awanninka {h} a mako.",
+  rStartPre:"An ba da shawara saboda yana koyar da {skill}, wanda kake buƙata kafin Mataki na 2, kuma ba ya buƙatar sharaɗi.",
+  rStartProfile:"An ba da shawara saboda masu ɗaukar aiki suna fara ganin bayananka na Yoma, kuma yana ɗaukar kusan awa ɗaya.",
+  rLearn:"An ba da shawara saboda {org} na neman {skills}. Wannan kwas ɗin ya ƙunshi {n} daga cikin ƙwarewa {m} da kake rasa.",
+  rLearnAll:"An ba da shawara saboda {org} na neman {skills}, kuma wannan kwas ɗin ya ƙunshi {all} da kake rasa.",
+  rLearnReady:"Bayananka sun riga sun nuna ƙwarewar da wannan dama ke buƙata. Wannan zai inganta CV ɗinka da hira.",
+  rApply:"An ba da shawara saboda yana {where}, ka cancanta a shekaru {age}, kuma za a rufe a {date}.",
+  rApplyOpen:"An ba da shawara saboda yana {where}, ya dace da abin da kake son yi, kuma a buɗe yake yanzu ba tare da ranar rufewa ba.",
+  openNow:"a buɗe yanzu", noMatch:"Ban sami damar da ta dace da amsoshinka yau ba. Gara in faɗa maka da in tura ka zuwa abin da ba zai yi aiki ba.",
+  whereState:"a {state}", whereOnline:"ta intanet", whereAll:"a buɗe a duk jihohi",
+  hrs:"awa {h}", weeks:"kusan mako {w}", closes:"rufewa {d}", planTitle:"Shirinka na Pathfinder", why:"Dalili: ",
+  informal:"Ayyukan da ba na hukuma ba da sana'ar kai suna da daraja.",
+  neverPay:"Kada ka biya kuɗi don nema. Damammaki na gaskiya kyauta ne. Idan wani ya nemi kuɗi, danna Report ko aika REPORT {n}.",
+  neverPaySms:"Kada ka biya kuɗi don nema. Damammaki na gaskiya kyauta ne. Idan wani ya nemi kuɗi, aika REPORT {n}.",
+  safeInPerson:"Za ka je da kanka? Ku haɗu a wurin jama'a, ka je da rana, kuma ka faɗa wa wanda ka amince da shi inda za ka.",
+  minorInPerson:"Shekarunka ba su kai 18 ba, don haka ka zo da iyaye ko mai kula da kai a ziyarar farko.",
+  reported:"Na gode da ka faɗa min. Na ɓoye shi daga shirinka kuma na aika wa ƙungiyar GenU don su duba. Ga sabon shirinka.",
+  reportedOld:"Na gode. An aika wannan dama ga ƙungiyar GenU don su duba.",
+  urgent:"Da alama ba ka cikin aminci. Idan kana cikin haɗari yanzu, kira 112. Kyauta ne.\n\nNa roƙi {fac} su tuntuɓe ka yau. Ba kai kaɗai ba ne, kuma ka yi daidai da ka faɗa min.",
+  welcomeBack:"Barka da dawowa. Akwai shirin Pathfinder da aka ajiye a wannan wayar. Naka ne?", resumed:"Ga inda ka tsaya.",
+  fbQ:"Ƙaramar tambaya: wannan shirin yana da amfani a gare ka?", fbThanks:"Na gode. Hakan zai taimaka mana mu inganta Pathfinder.",
+  zlto:"Wannan kuma zai ba ka Zlto {z} a Yoma idan an tabbatar.",
+  share:"Aika shirina ta WhatsApp", shareHead:"Shirina na Pathfinder", report:"Report",
+  smsReport:"Idan wani abu bai yi daidai ba ko an nemi kuɗi, aika REPORT da lambar matakin.",
+  tagStart:"Fara a nan", tagLearn:"Koyi a nan", tagApply:"Nema a nan", stTodo:"Ba a fara ba", stDoing:"Ana kan yi", stDone:"An gama",
+  step:"Mataki", openOn:"Buɗe a {p}", oneSkill:"ƙwarewa ɗaya", allSkills:"dukkan ƙwarewa {m}", cert1:"takardar shaida 1", certN:"takardun shaida {n}",
+  facDefault:"wani mai taimako na GenU Nigeria", whatNext:"Me za a yi na gaba?", shareNote:"Babu suna ko lambar waya a ciki.",
+  caseCode:"Lambar shari'arka ita ce {code}. Faɗa ta idan ka kira ko ka je cibiyar abokan hulɗa.", caseLater:"Zan tura wa mai taimako da zarar intanet ya dawo.",
+  rLearnExtra:"Wannan yana gina ƙwarewar shirin aiki da ke taimakawa a kowace nema: {skills}.",
+  backpackQ:"🎒 Kana son buɗe Jakar Ƙwarewarka (Skills Backpack)?\n\nTana ajiye takardun shaidar da ka samu, ƙwarewar da ka koya da shirinka na Pathfinder a wuri ɗaya, a kan Shaidar Matasa (YoID).\n\nBayananka na sirri ne, suna da tsaro, kuma ba a raba su sai da izininka.", backpackMore:"Jakar Ƙwarewarka tana taimaka maka:\n✅ Adana takardun shaidarka lafiya, don kada su ɓace.\n✅ Nuna wa masu ɗaukar aiki abin da za ka iya, da ƙwarewa daga shirye-shirye amintattu kamar FunDoo da Yoma.\n✅ Samun damar koyo da samun kuɗi da suka dace da kai a yoma.world.\n🔒 Kai ne ke yanke shawarar lokacin da za ka raba ta.\n\nKa shirya ka buɗe ta?", backpackYes:"🎒 Jakar Ƙwarewarka ta shirya! Duk matakin da ka gama za a iya ƙara shi a ciki.", backpackNo:"Ba komai. Ba abin da zai shiga Jakar Ƙwarewa. Shirinka yana nan a wayarka.", backpackUnder16:"Jakar Ƙwarewa a YoID tana farawa daga shekara 16, don haka zan ajiye shirinka a wayarka a yanzu.", yoidAdded:"An ƙara a Jakar Ƙwarewarka (YoID): {what}", yoidSkills:"ƙwarewa {n} daga aikinka (ka bayyana da kanka)", yoidPlan:"shirinka na Pathfinder mai matakai {n}", yoidCourse:"ka gama \"{title}\"", yoidApplied:"ka nemi damammaki {n}",
+  nextProto:"Na gaba: ci gaba a {name}",
+  goalIs:"Buri:", handoffFrom:"Daga {name}", handoffTo:"Ana mikawa ga {name}", sigVerified:"An tabbatar a Yoma",
+  goalFromJourney:"Daga {name}: burinka shi ne \"{goal}\". Zan tsara a kan damar da ka samu a can.",
+  sizeQ:"Yaya girman shirin da kake so? Ƙarin matakai na nufin ƙarin kwasa-kwasai da ƙarin wuraren nema.",
+  applyTitleBest:"Nemi ɗaya ko fiye daga cikin waɗannan", applyTitleNow:"Nema yanzu: kana da ƙwarewar", applyTitleLater:"Nema bayan kwasa-kwasanka", applyTitleEarn:"Samun kuɗi yayin da kake koyo",
+  rApplyBest:"Waɗannan sun dace da burinka {where}. Neman da yawa yana ƙara maka dama.",
+  rApplyNow:"Ka riga ka mallaki ƙwarewar da waɗannan ke buƙata, don haka kana iya nema yanzu. Nemi fiye da ɗaya.",
+  rApplyLater:"Waɗannan suna buƙatar {skills}, waɗanda kwasa-kwasanka suka ƙunsa. Nema bayan ka gama su.",
+  rApplyEarn:"Hanyoyin samun kuɗi ko gogewa yayin da kake koyo. Wasu ana yin su ta waya.",
+  applyManyQ:"Dubawa ta mako {w}. Mataki na {s} yana da damammaki {n}. Nawa ka nema?",
+  appliedSome:"Madalla! Neman fiye da ɗaya yana ƙara maka dama. Ci gaba.",
+  whichStep:"Wane mataki kake so ka canza?",
+  moreOpenings:"Ga ƙarin damammakin da suka dace da kai. Neman da yawa yana ƙara maka dama:",
+  noMoreOpenings:"Waɗannan ne duk damammaki masu kyau da nake da su yanzu. Sababbi suna zuwa kowace rana, don haka ka sake dubawa.",
+  afterQ:"Ka gama shirinka. Me kake so ka yi na gaba?",
+  nextPlanIntro:"Ga shirinka na gaba. Yana gina kan ƙwarewar da ka samu yanzu.",
+  savedLocal:"An ajiye a wannan wayar. Zan duba ka kowace Litinin don ganin yadda ake ciki.",
+  savedYoma:"An ajiye a asusunka na Yoma (damammaki {n}) da kuma wannan wayar. Zan duba ka kowace Litinin.",
+  profileYoma:"Kana so ka haɗa asusunka na Yoma? Zan karanta ƙwarewarka don kada in maimaita abin da ka yi, kuma zan iya ajiye shirinka a Yoma.",
+  yomaConnected:"An haɗa da Yoma. Na sami ƙwarewa {n} a bayananka kuma zan gina a kansu.",
+  yomaFailed:"Ban iya haɗawa da asusunka na Yoma yanzu ba. Mu ci gaba ba tare da shi ba.",
+  offline:"Ba ka da intanet. Shirinka da aka ajiye da damammaki na ƙarshe suna aiki.", slowData:"Intanet yana jinkiri: ina nuna damammakin da aka ajiye a wayarka.",
+  busy:"Mutane da yawa suna amfani da Pathfinder yanzu. Don Allah sake gwadawa bayan minti ɗaya.", sigEarn:"Samu kuɗi yanzu", sigPhone:"Yi ta wayarka", sigNoCert:"Ba a buƙatar takardar shaida"
+};
+T.yo = {
+  greet:"Ẹ n lẹ́, èmi ni Pathfinder láti GenU. Mo máa yí àfojúsùn rẹ padà sí ìgbésẹ̀ mẹ́ta tó ṣe kedere: ọ̀kan láti bẹ̀rẹ̀, ọ̀kan láti kọ́, àti ọ̀kan láti béèrè. Ó máa gba nǹkan bí ìṣẹ́jú márùn-ún.",
+  reviewNote:"Ọ̀rọ̀ Yorùbá yìí jẹ́ tuntun, àwọn tó ń sọ èdè náà ṣì ń ṣe àyẹ̀wò rẹ̀. O lè dáhùn ní èdè èyíkéyìí.",
+  age:"Kí a tó bẹ̀rẹ̀: ìdáhùn rẹ, ètò rẹ àti ìtẹ̀síwájú rẹ nìkan ni mo máa fipamọ́. Fi DELETE ránṣẹ́ nígbàkigbà láti pa wọ́n rẹ́.\n\nỌmọ ọdún mélòó ni ọ́?",
+  under15:"Pathfinder wà fún àwọn ọ̀dọ́ tí ọjọ́ orí wọn wà láàrin 15 sí 24. Jọ̀wọ́ bi olùkọ́ tàbí òbí rẹ nípa àwọn ètò fún ọjọ́ orí rẹ. Fi RESTART ránṣẹ́ láti bẹ̀rẹ̀ lẹ́ẹ̀kansi.",
+  over24:"A ṣe Pathfinder fún àwọn tí ọjọ́ orí wọn wà láàrin 15 sí 24, nítorí náà àwọn àǹfààní tí mo rí lè má bá ọ mu. O ṣì lè wo gbogbo àǹfààní lórí Yoma. Fi RESTART ránṣẹ́ láti bẹ̀rẹ̀ lẹ́ẹ̀kansi.",
+  guardianQ:"Nítorí pé o kò tíì pé ọmọ ọdún 18, òbí tàbí alágbàtọ́ rẹ gbọ́dọ̀ gbà kí n tó fi ohunkóhun pamọ́. Nínú ẹ̀yà kíkún, màá fi kóòdù ránṣẹ́ sí wọn láti fìdí rẹ̀ múlẹ̀.\n\nṢé òbí tàbí alágbàtọ́ rẹ gbà?",
+  guardianYes:"Ẹ ṣé. Màá jẹ́ kí ètò rẹ rọrùn kí ó sì wà láìléwu, màá sì lo àwọn ọ̀rọ̀ tí a ti ṣàyẹ̀wò nìkan.",
+  guardianNo:"Kò burú. Mi ò fi nǹkan kan pamọ́. Tí wọ́n bá gbà, fi Hi ránṣẹ́ láti bẹ̀rẹ̀ lẹ́ẹ̀kansi. O ṣì lè wo àwọn àǹfààní lórí Yoma.",
+  profile:"Ṣé mo lè wo àwọn ẹ̀kọ́ àti ìwé ẹ̀rí tó wà lórí àkọọ́lẹ̀ Yoma rẹ? Yóò ràn mí lọ́wọ́ láti fo ohun tí o ti ṣe tẹ́lẹ̀.",
+  profileFound:"Mo rí {n} lórí àkọọ́lẹ̀ Yoma rẹ:\n{list}\nMàá kọ́ lé wọn lórí.", profileEmpty:"Kò sí ẹ̀kọ́ kankan lórí àkọọ́lẹ̀ Yoma rẹ síbẹ̀, nítorí náà a máa bẹ̀rẹ̀ láti ìbẹ̀rẹ̀.",
+  profileSkip:"Kò sí wàhálà. Màá ṣètò láti inú ìdáhùn rẹ nìkan.",
+  workQ:"Sọ fún mi nípa iṣẹ́ tí o ti ń ṣe, kódà tí kì í bá ṣe iṣẹ́ ìjọba: títa ọjà, títún fóònù ṣe, iṣẹ́ oko, sísè oúnjẹ, irun dídì, ríran ṣọ́ọ̀bù ẹbí lọ́wọ́... Gbogbo rẹ̀ ka sí ìrírí.",
+  workType:"Kọ ọ̀rọ̀ díẹ̀ nípa iṣẹ́ tí o ń ṣe.",
+  workVoice:"Mò ń gbọ́. Tẹ bọ́tìnnì pupa láti dúró tí o bá parí (títí di ìṣẹ́jú kan). Má ṣe sọ orúkọ rẹ tàbí nọ́ńbà fóònù rẹ.",
+  workThinking:"Jẹ́ kí n wò ó...", workHeard:"Mo gbọ́: \"{text}\"", workFound:"Láti inú èyí, o ti ní àwọn ọgbọ́n wọ̀nyí:", workConfirm:"Ṣé bẹ́ẹ̀ ni?",
+  workSaved:"Ó dára. Àwọn wọ̀nyí ka sí ọgbọ́n tí o ní, nítorí náà ètò rẹ kò ní ní kí o tún kọ́ wọn.",
+  workNone:"Mi ò lè rí ọgbọ́n kankan nínú ìyẹn. O lè gbìyànjú lẹ́ẹ̀kansi pẹ̀lú àlàyé díẹ̀ sí i, tàbí kí o fò ó.",
+  voiceFail:"Mi ò gbọ́ ọ dáadáa. Gbìyànjú lẹ́ẹ̀kansi ní ibi tó dákẹ́, tàbí kí o kọ ọ́.", voiceOff:"Ohùn kò ṣiṣẹ́ báyìí. Jọ̀wọ́ kọ ọ́ dípò.",
+  micDenied:"Mi ò lè lo máíkírófóònù. Jọ̀wọ́ fún un láàyè nínú búrọ́ọ̀sà rẹ, tàbí kí o kọ ọ́.", micWhen:"Ohùn máa ń ṣiṣẹ́ nígbà tí Pathfinder bá béèrè nípa iṣẹ́ rẹ.",
+  netFail:"Mi ò lè dé sẹ́fà Pathfinder. Ṣàyẹ̀wò ìsopọ̀ rẹ, tàbí kí o fo èyí báyìí.",
+  recording:"Ó ń gba ohùn sílẹ̀… tẹ bọ́tìnnì pupa láti dúró", skillsTitle:"Àwọn ọgbọ́n tí mo ní", skillsShare:"Fi àwọn ọgbọ́n mi ránṣẹ́ lórí WhatsApp", fromWork:"láti inú iṣẹ́ rẹ",
+  understood:"Mo gbọ́ ọ bí: {opt}",
+  goal:"Kí ni àfojúsùn rẹ pàtàkì báyìí?", sector:"Irú iṣẹ́ wo ló wù ọ́?", state:"Ìpínlẹ̀ wo lo ń gbé?",
+  hours:"Wákàtí mélòó ní ọ̀sẹ̀ lo lè fi sí èyí?", data:"Dátà mélòó lo lè lò fún kíkọ́ ẹ̀kọ́?",
+  building:"Mò ń ṣàyẹ̀wò àwọn ẹ̀kọ́ àti àǹfààní òde òní fún ọ...",
+  planIntro:"Ètò rẹ nìyí. Ìgbésẹ̀ kọ̀ọ̀kan sọ ìdí tí mo fi yàn án, o sì lè pààrọ̀ ìgbésẹ̀ èyíkéyìí.",
+  planWeak:"Mi ò rí ohun tó bá ìdáhùn rẹ mu dáadáa lónìí, nítorí náà ètò tó sún mọ́ jù lọ nìyí. Olùrànlọ́wọ́ lè ràn ọ́ lọ́wọ́ láti wá síwájú sí i.",
+  tight:"Ṣọ́ra: wọ́n máa ti ìbéèrè ní {date}, kí o tó parí ìgbésẹ̀ 1 àti 2 (bí ọ̀sẹ̀ {weeks}). O lè béèrè báyìí kí o sì máa kọ́ ẹ̀kọ́ lọ.",
+  planAsk:"Kí lo fẹ́ ṣe?", saved:"Mo ti fi pamọ́ sí àkọọ́lẹ̀ Yoma rẹ. Màá yẹ̀ ọ́ wò ní gbogbo ọjọ́ Ajé láti mọ bí nǹkan ṣe ń lọ.",
+  swapped:"Ó ti parí. Ètò tuntun rẹ nìyí.", swappedApply:"Ó ti parí. Yíyí ibi tí o ti máa béèrè padà tún yí ohun tí o nílò láti kọ́ padà, nítorí náà mo ṣe àtúnṣe ìgbésẹ̀ 1 àti 2 pẹ̀lú.",
+  noMore:"Èyí nìkan ni àǹfààní tó dára tí mo ní fún ìgbésẹ̀ yìí báyìí. Ó sàn kí n sọ fún ọ ju kí n fún ọ ní ohun tí kò bá ọ mu.",
+  rejectWhy:"Má bínú pé kò bá ọ mu. Kí ni ìṣòro pàtàkì?", lessTime:"Mo ti ṣe ètò tó fúyẹ́ fún wákàtí {h} ní ọ̀sẹ̀.",
+  minTime:"Èyí ni ètò tó fúyẹ́ jù lọ tí mo lè ṣe. Olùrànlọ́wọ́ lè ràn ọ́ lọ́wọ́ láti rí èyí tó kúrú sí i.",
+  ciQ:"Àyẹ̀wò ọ̀sẹ̀ {w}. Ṣé o ti parí Ìgbésẹ̀ {n}: {title}?", ciDone:"O kú iṣẹ́! Ìwé ẹ̀rí rẹ máa hàn lórí àkọọ́lẹ̀ Yoma rẹ, yóò sì ràn ọ́ lọ́wọ́ fún ìgbésẹ̀ tó kàn.",
+  ciNext:"Èyí tó kàn ni Ìgbésẹ̀ {n}: {title}.", ciDoing:"Ó dára. Gbìyànjú ẹ̀kọ́ kúkúrú kan lónìí, bí ìṣẹ́jú 30. O lè gba àwọn ẹ̀kọ́ sílẹ̀ nígbà tí o bá ní Wi-Fi kí o sì kà wọ́n láìsí dátà.",
+  ciStall:"Kò burú. Jẹ́ ká dín in kù: ṣí ẹ̀kọ́ náà kí o sì parí ẹ̀kọ́ àkọ́kọ́ nìkan ní ọ̀sẹ̀ yìí.", applyQ:"Àyẹ̀wò ọ̀sẹ̀ {w}. Ṣé o ti béèrè fún {title}?",
+  applied:"O ṣeun! Mo ti sàmì sí i pé o ti béèrè (Applied) lórí àkọọ́lẹ̀ Yoma rẹ, kí ó má baà sọnù.",
+  complete:"O ti parí gbogbo ìgbésẹ̀ mẹ́ta. Ètò rẹ àti ìbéèrè rẹ wà ní ìpamọ́ lórí Yoma. Tí o bá gbọ́ èsì, sọ fún mi, màá sì ràn ọ́ lọ́wọ́ láti ṣètò ohun tó kàn.",
+  handoff:"Mo ti ní kí {fac} fi ọ̀rọ̀ ránṣẹ́ sí ọ láàrin ọjọ́ iṣẹ́ méjì. Tí ẹ bá pàdé, yóò jẹ́ ní ibùdó alábàáṣiṣẹ́pọ̀, kì í ṣe ní ibi ìkọ̀kọ̀. Ètò rẹ ṣì wà ní ìpamọ́.",
+  fallback:"Mo ń ṣiṣẹ́ dáadáa jù pẹ̀lú àwọn bọ́tìnnì. Tẹ ọ̀kan, tàbí fi nọ́ńbà rẹ̀ ránṣẹ́.", deleted:"Ó ti parí. Mo ti pa ìdáhùn àti ètò rẹ rẹ́. Fi Hi ránṣẹ́ láti bẹ̀rẹ̀ lẹ́ẹ̀kansi.",
+  bye:"Orí ire o! Fi Hi ránṣẹ́ nígbàkigbà láti ṣe ètò tuntun.",
+  rStart:"A dámọ̀ràn rẹ̀ nítorí pé kò nílò ohun àkọ́kọ́ kankan, ó sì bá wákàtí {h} rẹ ní ọ̀sẹ̀ mu.",
+  rStartPre:"A dámọ̀ràn rẹ̀ nítorí pé ó ń kọ́ni ní {skill}, èyí tí o nílò kí o tó dé Ìgbésẹ̀ 2, kò sì nílò ohun àkọ́kọ́ kankan.",
+  rStartProfile:"A dámọ̀ràn rẹ̀ nítorí pé àwọn agbanisíṣẹ́ máa ń kọ́kọ́ wo àkọọ́lẹ̀ Yoma rẹ, ó sì máa gba nǹkan bí wákàtí kan.",
+  rLearn:"A dámọ̀ràn rẹ̀ nítorí pé {org} ń wá {skills}. Ẹ̀kọ́ yìí bo {n} nínú ọgbọ́n {m} tí o kò tíì ní.",
+  rLearnAll:"A dámọ̀ràn rẹ̀ nítorí pé {org} ń wá {skills}, ẹ̀kọ́ yìí sì bo {all} tí o kò tíì ní.",
+  rLearnReady:"Àkọọ́lẹ̀ rẹ ti fihàn pé o ní àwọn ọgbọ́n tí àǹfààní yìí ń béèrè. Èyí máa mú CV rẹ àti ìfọ̀rọ̀wánilẹ́nuwò rẹ dára sí i.",
+  rApply:"A dámọ̀ràn rẹ̀ nítorí pé ó wà {where}, o tóótun ní ọmọ ọdún {age}, wọ́n sì máa tì í ní {date}.",
+  rApplyOpen:"A dámọ̀ràn rẹ̀ nítorí pé ó wà {where}, ó bá ohun tí o fẹ́ ṣe mu, ó sì ṣí sílẹ̀ báyìí láìsí ọjọ́ ìtìpa.",
+  openNow:"ó ṣí sílẹ̀ báyìí", noMatch:"Mi ò rí àǹfààní tó bá ìdáhùn rẹ mu lónìí. Ó sàn kí n sọ fún ọ ju kí n rán ọ lọ sí ohun tí kò ní ṣiṣẹ́.",
+  whereState:"ní {state}", whereOnline:"lórí ayélujára", whereAll:"ní gbogbo ìpínlẹ̀",
+  hrs:"wákàtí {h}", weeks:"bí ọ̀sẹ̀ {w}", closes:"ìtìpa {d}", planTitle:"Ètò Pathfinder rẹ", why:"Ìdí: ",
+  informal:"Iṣẹ́ àìjẹ́-ìjọba àti iṣẹ́ ara-ẹni náà ka.",
+  neverPay:"Má ṣe sanwó láti béèrè. Àwọn àǹfààní tòótọ́ jẹ́ ọ̀fẹ́. Tí ẹnikẹ́ni bá béèrè owó, tẹ Report tàbí fi REPORT {n} ránṣẹ́.",
+  neverPaySms:"Má ṣe sanwó láti béèrè. Àwọn àǹfààní tòótọ́ jẹ́ ọ̀fẹ́. Tí ẹnikẹ́ni bá béèrè owó, fi REPORT {n} ránṣẹ́.",
+  safeInPerson:"Ṣé o máa lọ fúnra rẹ? Ẹ pàdé ní ibi gbangba, lọ ní ọ̀sán, kí o sì sọ fún ẹni tí o fọkàn tán ibi tí o ń lọ.",
+  minorInPerson:"O kò tíì pé ọmọ ọdún 18, nítorí náà mú òbí tàbí alágbàtọ́ rẹ lọ ní ìgbà àkọ́kọ́.",
+  reported:"Ẹ ṣé fún sísọ fún mi. Mo ti yọ ọ́ kúrò nínú ètò rẹ, mo sì ti fi ránṣẹ́ sí ẹgbẹ́ GenU láti ṣàyẹ̀wò rẹ̀. Ètò tuntun rẹ nìyí.",
+  reportedOld:"Ẹ ṣé. A ti fi àǹfààní yẹn ránṣẹ́ sí ẹgbẹ́ GenU láti ṣàyẹ̀wò rẹ̀.",
+  urgent:"Ó dà bí ẹni pé o kò wà láìléwu. Tí ewu bá wà báyìí, pe 112. Ọ̀fẹ́ ni.\n\nMo ti ní kí {fac} kàn sí ọ lónìí. O kò dá wà, o sì ṣe dáadáa bí o ṣe sọ fún mi.",
+  welcomeBack:"Káàbọ̀. Ètò Pathfinder kan wà ní ìpamọ́ lórí fóònù yìí. Ṣé tìrẹ ni?", resumed:"Ibi tí o dúró sí nìyí.",
+  fbQ:"Ìbéèrè kékeré: ṣé ètò yìí wúlò fún ọ?", fbThanks:"Ẹ ṣé. Ìyẹn máa ràn wá lọ́wọ́ láti mú Pathfinder dára sí i.",
+  zlto:"Èyí tún máa fún ọ ní Zlto {z} lórí Yoma lẹ́yìn tí wọ́n bá fìdí rẹ̀ múlẹ̀.",
+  share:"Fi ètò mi ránṣẹ́ lórí WhatsApp", shareHead:"Ètò Pathfinder mi", report:"Report",
+  smsReport:"Tí nǹkan kan kò bá dára tàbí tí wọ́n bá béèrè owó, fi REPORT àti nọ́ńbà ìgbésẹ̀ náà ránṣẹ́.",
+  tagStart:"Bẹ̀rẹ̀ níbí", tagLearn:"Kọ́ níbí", tagApply:"Béèrè níbí", stTodo:"Kò tíì bẹ̀rẹ̀", stDoing:"Ó ń lọ lọ́wọ́", stDone:"Ó ti parí",
+  step:"Ìgbésẹ̀", openOn:"Ṣí lórí {p}", oneSkill:"ọgbọ́n kan ṣoṣo", allSkills:"gbogbo ọgbọ́n {m}", cert1:"ìwé ẹ̀rí 1", certN:"ìwé ẹ̀rí {n}",
+  facDefault:"olùrànlọ́wọ́ GenU Nigeria kan", whatNext:"Kí ló kàn?", shareNote:"Kò sí orúkọ tàbí nọ́ńbà fóònù nínú rẹ̀.",
+  caseCode:"Nọ́ńbà ìrànlọ́wọ́ rẹ ni {code}. Sọ ọ́ tí o bá pè tàbí lọ sí ibùdó alábàáṣiṣẹ́pọ̀.", caseLater:"Màá fi ránṣẹ́ sí olùrànlọ́wọ́ ní kété tí ìsopọ̀ rẹ bá padà.",
+  rLearnExtra:"Èyí ń kọ́ àwọn ọgbọ́n ìmúrasílẹ̀ fún iṣẹ́ tó ń ràn gbogbo ìbéèrè lọ́wọ́: {skills}.",
+  backpackQ:"🎒 Ṣé o fẹ́ ṣí Àpò Ọgbọ́n rẹ (Skills Backpack)?\n\nÓ ń tọ́jú àwọn ìwé-ẹ̀rí tí o gbà, ọgbọ́n tí o kọ́ àti ètò Pathfinder rẹ sí ibì kan, lórí Ìdánimọ̀ Ọ̀dọ́ rẹ (YoID).\n\nÌwífún rẹ jẹ́ àṣírí, ó wà láìléwu, a kò sì ní pín in láìsí àṣẹ rẹ.", backpackMore:"Àpò Ọgbọ́n rẹ ń ràn ọ́ lọ́wọ́ láti:\n✅ Tọ́jú àwọn ìwé-ẹ̀rí rẹ láìléwu, kí wọ́n má baà sọnù.\n✅ Fi ohun tí o lè ṣe han àwọn agbanisíṣẹ́, pẹ̀lú ọgbọ́n láti àwọn ètò tí a gbẹ́kẹ̀lé bíi FunDoo àti Yoma.\n✅ Rí àǹfààní ẹ̀kọ́ àti owó tó bá ọ mu lórí yoma.world.\n🔒 Ìwọ ni o máa pinnu ìgbà tí o bá fẹ́ pín in.\n\nṢé o ti ṣetán láti ṣí i?", backpackYes:"🎒 Àpò Ọgbọ́n rẹ ti ṣetán! A lè fi gbogbo ìgbésẹ̀ tí o bá parí kún un.", backpackNo:"Kò burú. Kò sí ohun tí yóò wọ Àpò Ọgbọ́n. Ètò rẹ ṣì wà lórí fóònù rẹ.", backpackUnder16:"Àpò Ọgbọ́n lórí YoID bẹ̀rẹ̀ láti ọmọ ọdún 16, nítorí náà màá tọ́jú ètò rẹ sórí fóònù rẹ fún báyìí.", yoidAdded:"A ti fi kún Àpò Ọgbọ́n rẹ (YoID): {what}", yoidSkills:"ọgbọ́n {n} láti inú iṣẹ́ rẹ (o sọ fúnra rẹ)", yoidPlan:"ètò Pathfinder rẹ oní ìgbésẹ̀ {n}", yoidCourse:"o parí \"{title}\"", yoidApplied:"o béèrè fún àǹfààní {n}",
+  nextProto:"Tókàn: tẹ̀síwájú ní {name}",
+  goalIs:"Àfojúsùn:", handoffFrom:"Láti {name}", handoffTo:"A ń fi lé {name} lọ́wọ́", sigVerified:"A ti fìdí rẹ̀ múlẹ̀ lórí Yoma",
+  goalFromJourney:"Láti {name}: àfojúsùn rẹ ni \"{goal}\". Màá ṣètò yíká àǹfààní tí o rí níbẹ̀.",
+  sizeQ:"Báwo ni ètò tí o fẹ́ ṣe tóbi tó? Ìgbésẹ̀ púpọ̀ túmọ̀ sí ẹ̀kọ́ púpọ̀ àti ibi púpọ̀ láti béèrè.",
+  applyTitleBest:"Béèrè fún ọ̀kan tàbí jù bẹ́ẹ̀ lọ nínú ìwọ̀nyí", applyTitleNow:"Béèrè báyìí: o ti ní àwọn ọgbọ́n náà", applyTitleLater:"Béèrè lẹ́yìn àwọn ẹ̀kọ́ rẹ", applyTitleEarn:"Rí owó nígbà tí o ń kọ́ ẹ̀kọ́",
+  rApplyBest:"Ìwọ̀nyí bá àfojúsùn rẹ mu {where}. Bíbéèrè fún púpọ̀ máa mú àǹfààní rẹ pọ̀ sí i.",
+  rApplyNow:"O ti ní àwọn ọgbọ́n tí ìwọ̀nyí ń béèrè, nítorí náà o lè béèrè báyìí. Béèrè fún ju ọ̀kan lọ.",
+  rApplyLater:"Ìwọ̀nyí ń béèrè {skills}, tí àwọn ẹ̀kọ́ rẹ kọ́ni. Béèrè lẹ́yìn tí o bá parí wọn.",
+  rApplyEarn:"Àwọn ọ̀nà láti rí owó tàbí ìrírí nígbà tí o ń kọ́ ẹ̀kọ́. Àwọn kan ṣiṣẹ́ lórí fóònù rẹ.",
+  applyManyQ:"Àyẹ̀wò ọ̀sẹ̀ {w}. Ìgbésẹ̀ {s} ní àǹfààní {n}. Mélòó lo ti béèrè fún?",
+  appliedSome:"O ṣeun! Bíbéèrè fún ju ọ̀kan lọ máa mú àǹfààní rẹ pọ̀ sí i. Máa bá a lọ.",
+  whichStep:"Ìgbésẹ̀ wo lo fẹ́ pààrọ̀?",
+  moreOpenings:"Àwọn àǹfààní míì tó bá ọ mu nìyí. Bíbéèrè fún púpọ̀ máa mú àǹfààní rẹ pọ̀ sí i:",
+  noMoreOpenings:"Ìwọ̀nyí ni gbogbo àǹfààní tó dára tí mo ní báyìí. Àwọn tuntun ń dé lójoojúmọ́, nítorí náà padà wá wò láìpẹ́.",
+  afterQ:"O ti parí ètò rẹ. Kí lo fẹ́ ṣe tókàn?",
+  nextPlanIntro:"Ètò rẹ tókàn nìyí. Ó kọ́ lé àwọn ọgbọ́n tí o ṣẹ̀ṣẹ̀ ní.",
+  savedLocal:"Mo ti fi pamọ́ sórí fóònù yìí. Màá yẹ̀ ọ́ wò ní gbogbo ọjọ́ Ajé.",
+  savedYoma:"Mo ti fi pamọ́ sínú àkọọ́lẹ̀ Yoma rẹ (àǹfààní {n}) àti sórí fóònù yìí. Màá yẹ̀ ọ́ wò ní gbogbo ọjọ́ Ajé.",
+  profileYoma:"Ṣé o fẹ́ so àkọọ́lẹ̀ Yoma rẹ pọ̀? Màá ka àwọn ọgbọ́n rẹ kí n má ṣe tún ohun tí o ti ṣe ṣe, mo sì lè fi ètò rẹ pamọ́ sí Yoma.",
+  yomaConnected:"A ti so mọ́ Yoma. Mo rí ọgbọ́n {n} lórí àkọọ́lẹ̀ rẹ, màá sì kọ́ lé wọn lórí.",
+  yomaFailed:"Mi ò lè so mọ́ àkọọ́lẹ̀ Yoma rẹ báyìí. Jẹ́ ká tẹ̀síwájú láìsí rẹ̀.",
+  offline:"O kò sí lórí ayélujára. Ètò rẹ tí o fi pamọ́ àti àwọn àǹfààní tó kẹ́yìn ṣì ń ṣiṣẹ́.", slowData:"Ìsopọ̀ rẹ lọ́ra: mò ń fi àwọn àǹfààní tí a fi pamọ́ sórí fóònù yìí hàn.",
+  busy:"Ọ̀pọ̀ ènìyàn ń lo Pathfinder báyìí. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kansi lẹ́yìn ìṣẹ́jú kan.", sigEarn:"Rí owó báyìí", sigPhone:"Ṣe é lórí fóònù rẹ", sigNoCert:"Kò nílò ìwé ẹ̀rí"
+};
+// Option labels by position, matching O below.
+const O_T = {
+  ha: {profile:['Ee, yi amfani da bayanaina',"A'a, tsallake"], goal:['Samun aiki','Samun kuɗi yanzu','Koyon sabbin ƙwarewa','Fara kasuwanci','Ban tabbata ba'],
+    sector:['Fasahar zamani','Hidimar abokan ciniki da tallace-tallace','Noma da kasuwancin noma','Kayan ado da kwalliya','Ban tabbata ba tukuna'],
+    state:['Legas','Kano','FCT Abuja','Oyo','Rivers','Wata jiha','Ta intanet kawai'], hours:['1–2 awanni','3–5 awanni','6–10 awanni','Fiye da 10'],
+    data:['Kaɗan (rubutu kawai)','Matsakaici (gajerun bidiyo)','Mai yawa (Wi-Fi ko babban data)'],
+    plan:['Ajiye shirina','Canza wani mataki','Nuna ƙarin damammaki','Babu wanda ya dace'],
+    size:['Gajere: matakai 3','Babba: matakai 5','Cikakke: matakai 7'], applyMany:['Babu tukuna','Ɗaya','Biyu ko fiye','Ina buƙatar taimako'],
+    after:['Yi shirina na gaba','Nuna min ƙarin damammaki','Ina son magana da mutum','Shi ke nan yanzu'], profileYoma:['Haɗa asusuna na Yoma','Tsallake'],
+    reject:['Yana ɗaukar lokaci da yawa','Ba irin aikin da nake so ba','Wurin bai dace ba','Ina son magana da mutum'],
+    ci:['Ee, na gama','Ina kan yi','Ban fara ba','Ina buƙatar taimako'], apply:['Ee, na nema','Tukuna','Ina buƙatar taimako'],
+    guardian:['Ee, sun amince','Tukuna'], backpack:['Ee, buɗe ta','Ƙara min bayani','Ba yanzu ba'], backpack2:['Ee, buɗe ta','Ba yanzu ba'], resume:['Ee, ci gaba',"A'a, fara sabon shiri"], fb:['Ee, sosai','Kaɗan','Ba sosai ba'],
+    end:['Yi sabon shiri','Shi ke nan yanzu'], work:['Naɗa saƙon murya','Rubuta','Tsallake'], workOk:['Ee, haka ne','Sake faɗa','Tsallake']},
+  yo: {profile:['Bẹ́ẹ̀ ni, lo àkọọ́lẹ̀ mi','Rárá, fò ó'], goal:['Rí iṣẹ́','Rí owó báyìí','Kọ́ ọgbọ́n tuntun','Bẹ̀rẹ̀ òwò','Mi ò dá mi lójú'],
+    sector:['Ìmọ̀ ẹ̀rọ àti díjítà','Iṣẹ́ oníbàárà àti títà ọjà','Iṣẹ́ oko àti òwò oko','Aṣọ àti ẹwà','Mi ò tíì pinnu'],
+    state:['Èkó','Kano','FCT Àbújá','Ọ̀yọ́','Rivers','Ìpínlẹ̀ míràn','Lórí ayélujára nìkan'], hours:['1–2 wákàtí','3–5 wákàtí','6–10 wákàtí','Ju 10 lọ'],
+    data:['Díẹ̀ (ọ̀rọ̀ nìkan)','Díẹ̀díẹ̀ (fídíò kúkúrú)','Púpọ̀ (Wi-Fi tàbí dátà ńlá)'],
+    plan:['Fi ètò mi pamọ́','Pààrọ̀ ìgbésẹ̀ kan','Fi àwọn àǹfààní míì hàn mí','Kò sí èyí tó bá mi mu'],
+    size:['Kúkúrú: ìgbésẹ̀ 3','Tóbi: ìgbésẹ̀ 5','Kíkún: ìgbésẹ̀ 7'], applyMany:['Kò tíì sí','Ọ̀kan','Méjì tàbí jù bẹ́ẹ̀ lọ','Mo nílò ìrànlọ́wọ́'],
+    after:['Ṣe ètò mi tókàn','Fi àwọn àǹfààní míì hàn mí','Mo fẹ́ bá ènìyàn sọ̀rọ̀','Ó tó fún báyìí'], profileYoma:['So àkọọ́lẹ̀ Yoma mi pọ̀','Fò ó'],
+    reject:['Ó ń gba àkókò púpọ̀','Kì í ṣe irú iṣẹ́ tí mo fẹ́','Ibẹ̀ kò bá mi mu','Mo fẹ́ bá ènìyàn sọ̀rọ̀'],
+    ci:['Bẹ́ẹ̀ ni, mo ti parí','Mo ṣì ń ṣe é','Mi ò tíì bẹ̀rẹ̀','Mo nílò ìrànlọ́wọ́'], apply:['Bẹ́ẹ̀ ni, mo ti béèrè','Kò tíì','Mo nílò ìrànlọ́wọ́'],
+    guardian:['Bẹ́ẹ̀ ni, wọ́n gbà','Kò tíì'], backpack:['Bẹ́ẹ̀ ni, ṣí i','Sọ fún mi sí i','Kì í ṣe báyìí'], backpack2:['Bẹ́ẹ̀ ni, ṣí i','Kì í ṣe báyìí'], resume:['Bẹ́ẹ̀ ni, tẹ̀síwájú','Rárá, bẹ̀rẹ̀ ètò tuntun'], fb:['Bẹ́ẹ̀ ni, gan-an','Díẹ̀','Kò fi bẹ́ẹ̀'],
+    end:['Ṣe ètò tuntun','Ó tó fún báyìí'], work:['Gba ohùn sílẹ̀','Kọ ọ́','Fò ó'], workOk:['Bẹ́ẹ̀ ni, ó tọ̀nà','Tún un sọ','Fò ó']}
+};
+for (const [lang, table] of Object.entries(O_T)) for (const [key, labels] of Object.entries(table)) O[key].forEach((o, i) => { if (labels[i]) o[lang] = labels[i]; });
+O.age.forEach(o => { o.ha = o.v === 14 ? 'Ƙasa da 15' : o.en; o.yo = o.v === 14 ? 'Kò tó 15' : o.en; });
+const SK_T = {
+  ha: {'digital-basics':'Amfani da waya da kwamfuta','online-safety':'Tsaro a intanet','job-search':'Neman aiki',comms:'Sadarwa mai kyau',customer:'Hidimar abokan ciniki',
+    spreadsheets:'Shigar da bayanai da Excel','social-media':'Talla a kafofin sada zumunta',cv:'Rubuta CV',interview:'Ƙwarewar hira',teamwork:'Aiki tare da wasu',
+    bookkeeping:'Ajiye lissafin kuɗi','business-plan':'Tsara kasuwanci',pricing:'Saita farashi da sayarwa','agri-practice':'Noman zamani',poultry:'Kiwon kaji',
+    tailoring:'Ɗinki','design-basics':'Zane-zane na asali','coding-basics':'Rubuta lambar kwamfuta','phone-repair':"Gyaran waya da na'urori",
+    'market-trading':'Kasuwanci a kasuwa','food-prep':'Girki da sayar da abinci','hair-beauty':'Kitso da kwalliya','driving-delivery':'Tuƙi da isar da kaya',childcare:'Kula da yara','solar-install':'Shigar da hasken rana (solar)','work-at-height':'Aiki lafiya a wuri mai tsawo'},
+  yo: {'digital-basics':'Lílo fóònù àti kọ̀ǹpútà','online-safety':'Ààbò lórí ayélujára','job-search':'Wíwá iṣẹ́',comms:'Ìbánisọ̀rọ̀ tó yé',customer:'Ṣíṣe iṣẹ́ fún oníbàárà',
+    spreadsheets:'Títẹ dátà àti Excel','social-media':'Ìpolówó lórí ìkànnì àjọlò',cv:'Kíkọ CV',interview:'Ọgbọ́n ìfọ̀rọ̀wánilẹ́nuwò',teamwork:'Ṣíṣiṣẹ́ pọ̀ pẹ̀lú àwọn mìíràn',
+    bookkeeping:'Kíkọ àkọsílẹ̀ owó','business-plan':'Ṣíṣètò òwò',pricing:'Fífi owó lé ọjà àti títà','agri-practice':'Iṣẹ́ oko òde òní',poultry:'Ọ̀sìn adìyẹ',
+    tailoring:'Aṣọ rírán','design-basics':'Àwòrán díjítà','coding-basics':'Kíkọ kóòdù','phone-repair':'Títún fóònù àti ẹ̀rọ ṣe',
+    'market-trading':'Òwò ọjà','food-prep':'Sísè àti títà oúnjẹ','hair-beauty':'Irun àti ẹwà','driving-delivery':'Wíwakọ̀ àti ìfijíṣẹ́',childcare:'Títọ́jú ọmọdé','solar-install':'Fífi pánẹ́ẹ̀lì oòrùn (solar) sílẹ̀','work-at-height':'Ṣíṣiṣẹ́ láìléwu ní ibi gíga'}
+};
+const skillName = k => (SK_T[S && S.lang] || {})[k] || SK[k] || k;
+
+
+/* ---------- State ---------- */
+let S, pending = null, busy = false, gen = 0, persona = 'amina', channel = 'chat';
+const ABORT = Symbol('abort');
+function fresh(){
+  return {lang:'en', stage:'intake', msgs:[], a:{}, age:null, consent:null, calc:null, idx:{apply:0,learn:0,start:0},
+          plan:null, saved:false, week:0, stalls:0, flagged:null, awaitWeek:false, deleted:false,
+          guardian:null, backpack:null, yoidQueue:[], reported:[], feedback:null, v:2};
+}
+function t(k, v={}){ let s = (T[S.lang][k] ?? T.en[k]); return s.replace(/\{(\w+)\}/g, (_,x) => v[x] ?? ''); }
+const lbl = o => o[S.lang] ?? o.en;
+const held = () => new Set([...(S.yoma ? S.yoma.skills : S.consent ? PERSONAS[persona].creds.flatMap(c => c.skills) : []),
+  ...(S.work ? S.work.skills : []), ...(S.earned || [])]);
+
+/* ---------- Chat engine ---------- */
+async function say(text, extra={}){
+  const g = gen; busy = true;
+  S.msgs.push({from:'typing'}); renderChat();
+  await sleep(380 + Math.min(text.length, 160) * 3);
+  if (g !== gen) throw ABORT;
+  S.msgs.pop(); S.msgs.push({from:'bot', text, ...extra}); busy = false; renderAll();
+  announce(extra.skills ? text + ' ' + extra.skills.skills.map(skillName).join(', ') : extra.card ? t('planTitle') + '. ' + extra.card.map((c, i) => `Step ${i+1}, ${TAG[c.kind]}: ${c.title}` + (c.openings ? ': ' + c.openings.map(o => o.title).join(', ') : `, ${c.src}. ${c.meta}`) + '.').join(' ') : extra.openings ? text + ' ' + extra.openings.map(o => o.title).join(', ') : text);
+}
+function announce(text){ const el = $('#sr-live'); el.textContent = ''; setTimeout(() => { el.textContent = text; }, 50); }
+function sys(text){ S.msgs.push({from:'sys', text}); renderChat(); }
+async function ask(text, options, handler, extra={}){
+  await say(text, {options, ...extra});
+  pending = {options, handler, msg: S.msgs[S.msgs.length-1]};
+  renderChat();
+}
+function run(p){ p.catch(e => { if (e !== ABORT) console.error(e); }); }
+function pick(i){
+  if (busy || !pending) return;
+  const p = pending, opt = p.options[i]; if (!opt) return;
+  pending = null; p.msg.answered = true;
+  S.msgs.push({from:'user', text: channel === 'sms' ? String(i+1) : lbl(opt)});
+  renderAll();
+  run(p.handler(opt.v));
+}
+
+/* ---------- Matching ---------- */
+const learnWeeks = () => weeksFor(S.plan.steps.filter(s => s.kind !== 'apply').reduce((t, s) => t + (s.item.hours || 0), 0));
+const whereOf = o => { const st = o.states || []; return st.includes(S.a.state) ? t('whereState', {state: STATES[S.a.state]}) : st.includes('all') ? t('whereAll') : t('whereOnline'); };
+function reason(st){
+  const p = S.plan;
+  if (st.kind === 'start') {
+    if (st.profile) return t('rStartProfile');
+    if (st.pre) { const k = st.item.skills.find(x => p.steps.some(s => s.item.prereq === x)); return t('rStartPre', {skill: skillName(k || st.item.skills[0]).toLowerCase()}); }
+    return t('rStart', {h: hoursLabel()});
+  }
+  if (st.kind === 'learn') {
+    if (st.ready) return t('rLearnReady');
+    if (st.extra) return t('rLearnExtra', {skills: st.extra.map(k => skillName(k).toLowerCase()).join(', ')});
+    const names = st.cov.map(k => skillName(k).toLowerCase());
+    const o = p.targets.find(x => x.skills.some(k => st.cov.includes(k))) || p.targets[0];
+    const org = ['task','challenge','self'].includes(o.type) ? o.title : o.org;
+    const n = st.cov.length, m = Object.keys(p.need).length;
+    if (n === m) return t('rLearnAll', {org, skills: names.join(' and '), all: m === 1 ? t('oneSkill') : t('allSkills', {m})});
+    return t('rLearn', {org, skills: names.join(' and '), n, m});
+  }
+  if (st.group === 'now') return t('rApplyNow');
+  if (st.group === 'earn') return t('rApplyEarn');
+  if (st.group === 'later') {
+    const ks = [...new Set(st.items.flatMap(o => o.skills.filter(k => p.covered.includes(k))))].slice(0, 3);
+    return t('rApplyLater', {skills: (ks.length ? ks : st.items[0].skills.slice(0, 2)).map(k => skillName(k).toLowerCase()).join(', ')});
+  }
+  return t('rApplyBest', {where: whereOf(st.items[0])});
+}
+const hoursLabel = () => ({2:'1–2',4:'3–5',8:'6–10',12:'10+'})[S.a.hours];
+const weeksFor = h => Math.max(1, Math.ceil(h / S.a.hours));
+
+/* ---------- Flow ---------- */
+async function start(){
+  gen++; S = fresh(); pending = null; busy = false; TODAY = liveOn() ? REAL_TODAY : SAMPLE_TODAY; renderAll();
+  run((async () => {
+    S.msgs.push({from: 'sys', link: '/privacy.html', text: 'How Pathfinder uses your data · Yadda muke amfani da bayananka · Bí a ṣe ń lo àlàyé rẹ'});
+    if (JOURNEY.in) {
+      S.journey = JOURNEY.in;
+      S.msgs.push({from: 'handoff', dir: 'in'});
+    }
+    await say(T.en.greet + '\n\nHow far! · Sannu! · Ẹ n lẹ́!');
+    await ask('Which language do you prefer?\nWhich language you want?\nWane harshe kake so?\nÈdè wo lo fẹ́?', O.lang, async v => {
+      S.lang = v; S.a.lang = v; document.documentElement.lang = v; renderPanel(); renderOffline(); track('intake_started');
+      if (v === 'ha' || v === 'yo') { await say(t('greet')); await say(t('reviewNote')); }
+      await askAge();
+    });
+  })());
+}
+async function askAge(){
+  await ask(t('age'), O.age, async v => {
+    if (v < 15) { S.age = v; await say(t('under15')); return; }
+    if (v > 24) { S.age = v; await say(t('over24')); return; }
+    S.age = v; renderPanel();
+    if (v < 18) return askGuardian();
+    await askProfile();
+  }, {grid:true});
+}
+async function askGuardian(){
+  await ask(t('guardianQ'), O.guardian, async v => {
+    S.guardian = v; renderPanel();
+    if (!v) { await say(t('guardianNo')); S.deleted = true; return; }
+    await say(t('guardianYes')); await askProfile();
+  });
+}
+async function askProfile(){
+  if (dataMode === 'live' && LIVE.status === 'loading') await liveReady;
+  if (YOMA.login) return ask(t('profileYoma'), O.profileYoma, async v => {
+    if (v === 'yoma') return connectYoma();
+    S.consent = false; renderPanel(); await say(t('profileSkip')); await askWork();
+  });
+  await ask(t('profile'), O.profile, async v => {
+    S.consent = v; renderPanel();
+    const creds = PERSONAS[persona].creds;
+    if (!v) await say(t('profileSkip'));
+    else if (!creds.length) await say(t('profileEmpty'));
+    else await say(t('profileFound', {n: creds.length === 1 ? t('cert1') : t('certN', {n: creds.length}), list: creds.map(c => `• ${c.title} (${c.src})`).join('\n')}));
+    await askWork();
+  });
+}
+async function askGoal(){
+  if (S.journey && S.journey.goal) {   // Phase 1 already asked: don't ask again
+    S.a.goal = S.journey.goal; S.a.sector = S.journey.sector || (S.journey.listing.sectors || []).find(x => x !== 'all') || 'notsure'; renderPanel();
+    await say(t('goalFromJourney', {name: S.journey.from, goal: S.journey.goalText || goalText(S.journey.goal)}));
+    return askState();
+  }
+  await ask(t('goal'), O.goal, async v => { S.a.goal = v; renderPanel(); await askSector(); });
+}
+async function askSector(next){ await ask(t('sector'), O.sector, async v => { S.a.sector = v; renderPanel(); await (next ? next() : askState()); }); }
+async function askState(next){ await ask(t('state'), O.state, async v => { S.a.state = v; renderPanel(); await (next ? next() : askHours()); }); }
+async function askHours(){ await ask(t('hours'), O.hours, async v => { S.a.hours = v; renderPanel(); await askData(); }); }
+async function askData(){
+  await ask(t('data'), O.data, async v => {
+    S.a.data = v; S.stage = 'plan'; renderPanel();
+    if (v === 'low') { try { localStorage.setItem('pf-lite', '1'); } catch {} }
+    await askSize();
+  });
+}
+async function askSize(){
+  await ask(t('sizeQ'), O.size, async v => {
+    S.a.size = v; renderPanel();
+    await say(t('building'));
+    if (dataMode === 'live' && LIVE.status === 'loading') await liveReady;
+    TODAY = liveOn() ? REAL_TODAY : SAMPLE_TODAY;
+    compute();
+    if (S.plan) { await aiRankCourses(); track('plan_built'); }
+    if (!S.plan) { renderPanel(); await say(t('noMatch')); await handoff('No opening matched their answers'); return; }
+    await showPlan(t(S.plan.weak ? 'planWeak' : 'planIntro'));
+  });
+}
+async function showPlan(intro){
+  if (intro) await say(intro);
+  await aiReasons();
+  await say('', {card: snapshot()});
+  const later = S.plan.steps.find(s => s.kind === 'apply' && s.group !== 'now');
+  if (later && !S.saved) {
+    const dl = Math.min(...later.items.map(o => hasDeadline(o) ? parseD(o.deadline) : Infinity));
+    const w = learnWeeks();
+    if (TODAY + w * 7 * DAY > dl) await say(t('tight', {date: fmtD(dl), weeks: w}));
+  }
+  if (!S.saved) await planMenu();
+}
+async function planMenu(){
+  await ask(t('planAsk'), O.plan, async v => {
+    if (v === 'save') return savePlan();
+    if (v === 'reject') return rejectFlow();
+    if (v === 'more') { await showMore(); return planMenu(); }
+    return changeStep();
+  });
+}
+async function savePlan(){
+  S.saved = true; S.stage = 'checkin'; renderPanel(); track('plan_saved');
+  return askBackpack(afterSave);
+}
+async function afterSave(){
+  await yoid('plan', {n: S.plan.steps.length});
+  const hc = handoffCourse();
+  if (hc) { S.msgs.push({from: 'handoff', dir: 'out', title: hc.title, provider: hc.src}); renderChat(); }
+  const saved = await saveToYoma();
+  await say(saved > 0 ? t('savedYoma', {n: saved}) : t('savedLocal'));
+  return ask(t('fbQ'), O.fb, async f => { S.feedback = f; renderPanel(); await say(t('fbThanks')); S.awaitWeek = true; renderChat(); });
+}
+async function changeStep(){
+  const opts = S.plan.steps.map((st, i) => ({v: i, en: `${t('step')} ${i + 1}: ${tag(st.kind)}`}));
+  await ask(t('whichStep'), opts, async i => {
+    const st = S.plan.steps[i];
+    const key = st.kind === 'start' ? 'start' : st.kind === 'learn' ? 'learn' + S.plan.steps.filter(s => s.kind === 'learn').indexOf(st) : 'apply' + S.plan.steps.filter(s => s.kind === 'apply').indexOf(st);
+    if (!st.more) { await say(t('noMore')); return planMenu(); }
+    S.swap[key] = (S.swap[key] || 0) + 1;
+    buildPlan();
+    await showPlan(t('swapped'));
+  });
+}
+// Openings that fit but aren't in the plan: more chances to apply.
+function moreOpenings(n = 5){
+  const inPlan = new Set(S.plan ? S.plan.steps.flatMap(s => s.items ? s.items.map(o => o.id) : []) : []);
+  return diversify(S.calc.opps.filter(x => !inPlan.has(x.o.id) && x.score >= 2)).slice(0, n).map(x => x.o);
+}
+async function showMore(){
+  const list = moreOpenings();
+  if (!list.length) return say(t('noMoreOpenings'));
+  await say(t('moreOpenings'), {openings: list.map(openingView)});
+}
+async function rejectFlow(){
+  await ask(t('rejectWhy'), O.reject, async v => {
+    if (v === 'time') {
+      const bands = [2,4,8,12], i = bands.indexOf(S.a.hours);
+      if (i <= 0) { await say(t('minTime')); return planMenu(); }
+      S.a.hours = bands[i-1]; compute(); if (!S.plan) return say(t('noMatch')); return showPlan(t('lessTime', {h: hoursLabel()}));
+    }
+    const redo = async () => { compute(); if (!S.plan) { await say(t('noMatch')); return handoff('No opening matched their answers'); } await showPlan(t('swapped')); };
+    if (v === 'kind') return askSector(redo);
+    if (v === 'place') return askState(redo);
+    await handoff('Asked to talk to a person while choosing a plan');
+    return planMenu();
+  });
+}
+function currentStep(){ return S.plan.steps.findIndex(s => s.status !== 'done'); }
+async function nextWeek(){
+  if (busy || !S.awaitWeek) return;
+  S.awaitWeek = false; S.week++;
+  sys(fmtShort(TODAY + S.week * 7 * DAY) + ' · ' + (S.week === 1 ? 'one week later' : `week ${S.week}`));
+  run(checkin());
+}
+async function stepDone(step){
+  const n = currentStep();
+  if (n < 0) return completePlan();
+  await say(t('ciNext', {n: n + 1, title: S.plan.steps[n].item.title}));
+  await say('', {card: snapshot()});
+  S.awaitWeek = true; renderChat();
+}
+async function checkin(){
+  const i = currentStep(), step = S.plan.steps[i];
+  if (step.kind === 'apply') {
+    return ask(t('applyManyQ', {w: S.week, n: step.items.length, s: i + 1}), O.applyMany, async v => {
+      if (v === 'help') return afterMiss('help', step);
+      if (!v) return afterMiss('not', step);
+      step.status = 'done'; step.applied = v; S.stalls = 0; renderPanel(); track('applied');
+      await yoid('applied', {n: v >= 2 ? '2+' : v});
+      await say(t('appliedSome'));
+      const z = step.items.reduce((s, o) => s + (o.zlto || 0), 0);
+      if (z) await say(t('zlto', {z}));
+      return stepDone(step);
+    });
+  }
+  return ask(t('ciQ', {w: S.week, n: i + 1, title: step.item.title}), O.ci, async v => {
+    if (v === 'done') {
+      step.status = 'done'; S.stalls = 0; renderPanel(); track('step_done');
+      if (!step.item.pseudo) await yoid('course', {title: step.item.title});
+      await say(t('ciDone'));
+      if (step.item.zlto) await say(t('zlto', {z: step.item.zlto}));
+      return stepDone(step);
+    }
+    if (v === 'doing') { step.status = 'doing'; S.stalls = 0; renderPanel(); await say(t('ciDoing')); S.awaitWeek = true; renderChat(); return; }
+    return afterMiss(v, step);
+  });
+}
+async function completePlan(){
+  S.stage = 'done'; renderPanel();
+  await say('', {card: snapshot()});
+  await say(t('complete'));
+  if (NEXT.proto) S.msgs.push({from: 'next'});
+  return afterMenu();
+}
+// After the plan: a next plan that builds on new skills, more openings, or a person.
+async function afterMenu(){
+  await ask(t('afterQ'), O.after, async v => {
+    if (v === 'next') return nextPlan();
+    if (v === 'more') { await showMore(); return afterMenu(); }
+    if (v === 'person') { await handoff('Asked to talk to a person after finishing the plan'); return afterMenu(); }
+    await say(t('bye'));
+  });
+}
+async function nextPlan(){
+  const done = S.plan.steps.filter(s => s.status === 'done');
+  S.earned = [...new Set([...(S.earned || []), ...done.filter(s => s.kind !== 'apply').flatMap(s => s.item.skills || [])])];
+  S.doneIds = [...new Set([...(S.doneIds || []), ...done.flatMap(s => s.items ? s.items.map(o => o.id) : [s.item.id])])];
+  S.round = (S.round || 1) + 1; S.saved = false; S.stage = 'plan'; S.aiReasons = null; S.aiRank = null;
+  track('next_plan');
+  compute();
+  if (!S.plan) { await say(t('noMatch')); return handoff('No opening matched their answers'); }
+  await aiRankCourses();
+  await showPlan(t('nextPlanIntro'));
+}
+async function afterMiss(v, step){
+  if (v === 'help') await handoff(`Asked for help on "${step.item.title}"`);
+  else {
+    S.stalls++; renderPanel();
+    if (S.stalls >= 2) await handoff(`Missed 2 check-ins in a row on "${step.item.title}"`);
+    else await say(t('ciStall'));
+  }
+  S.awaitWeek = true; renderChat();
+}
+async function handoff(why, urgent=false){
+  const fac = FAC[S.a.state] || t('facDefault');
+  S.flagged = {why, fac, urgent, week: S.week, step: S.plan ? S.plan.steps[Math.max(0, currentStep())]?.item.title : null};
+  S.stalls = 0; renderPanel();
+  track(urgent ? 'urgent' : 'handoff');
+  const reason = urgent ? 'urgent' : /Missed 2/.test(why) ? 'missed' : /no opening|no other opening/i.test(why) ? 'no_match' : /talk to a person/i.test(why) ? 'person' : 'help';
+  // The safety message comes first; creating the case may wait on a slow network.
+  await say(t(urgent ? 'urgent' : 'handoff', {fac}));
+  const caseId = await sendCase({kind: 'handoff', urgent, reason, step: S.flagged.step || undefined});
+  S.flagged.caseId = caseId; renderPanel();
+  await say(caseId ? t('caseCode', {code: caseId}) : t('caseLater'));
+}
+
+/* ---------- Pilot records: cases reach a person; anonymous counts measure the pilot ---------- */
+// Only fixed values are sent: never names, numbers or what the person typed.
+async function sendCase(c){
+  const body = {...c, state: S.a.state, age: S.age, lang: S.lang};
+  try { const r = await api('/api/cases', body, 8000); return r.caseId; }
+  catch { S.pendingCases = [...(S.pendingCases || []), body]; persist(); return null; }
+}
+async function flushCases(){
+  if (!S || !S.pendingCases || !S.pendingCases.length || !SERVER.ok) return;
+  const left = [];
+  for (const body of S.pendingCases) {
+    try { const r = await api('/api/cases', body, 8000); if (body.kind === 'handoff') sys(t('caseCode', {code: r.caseId})); }
+    catch { left.push(body); }
+  }
+  S.pendingCases = left; persist();
+}
+function track(type){
+  if (!SERVER.ok || !navigator.sendBeacon) return;
+  try { navigator.sendBeacon('/api/events', new Blob([JSON.stringify({type, lang: S.lang, age: S.age})], {type: 'application/json'})); } catch {}
+}
+
+/* ---------- Reporting a step ---------- */
+function report(id){
+  if (busy) return toast('One moment, Pathfinder is still typing.');
+  if (S.reported.includes(id)) return;
+  S.reported.push(id);
+  const onPlan = S.plan && S.plan.steps.some(st => st.item.id === id || (st.items || []).some(o => o.id === id));
+  const CAT = catalogue(), item = [...CAT.opps, ...CAT.courses].find(x => x.id === id);
+  track('report');
+  run(sendCase({kind: 'report', listingId: String(id), listingTitle: item ? item.title : ''}));
+  if (!onPlan) { renderPanel(); return run(say(t('reportedOld'))); }
+  if (pending) { pending.msg.answered = true; pending = null; }
+  S.awaitWeek = false;
+  run((async () => {
+    compute();
+    if (!S.plan) { renderPanel(); await say(t('noMatch')); return handoff('Reported a step and no other opening fits'); }
+    await showPlan(t('reported'));
+    if (S.saved) { S.awaitWeek = S.stage !== 'done'; renderChat(); }
+  })());
+}
+
+/* ---------- Saved on this phone ---------- */
+const SAVE_KEY = 'pf-saved-plan', KEEP_MS = 182 * DAY;
+function persist(){
+  if (!S || !S.saved || !S.plan) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({at: Date.now(), persona, channel, dataMode, S})); } catch {}
+}
+function clearSaved(){ try { localStorage.removeItem(SAVE_KEY); } catch {} }
+function resume(){
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch {}
+  if (!d || !d.S) return false;
+  if (Date.now() - d.at > KEEP_MS || d.S.v !== 2) { clearSaved(); return false; }   // plans saved by older versions can't be read
+  persona = d.persona; channel = d.channel; dataMode = d.dataMode;
+  [['persona', persona], ['channel', channel], ['datamode', dataMode]].forEach(([id, v]) =>
+    document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)));
+  gen++; pending = null; busy = false;
+  S = d.S; S.msgs = S.msgs.filter(m => m.from !== 'typing'); S.msgs.forEach(m => { if (m.options) m.answered = true; });
+  const wasWaiting = S.awaitWeek; S.awaitWeek = false;
+  TODAY = dataMode === 'live' ? REAL_TODAY : SAMPLE_TODAY;
+  renderDataStatus(); renderAll();
+  sys('Saved on this phone');
+  run(ask(t('welcomeBack'), O.resume, async v => {
+    if (v === 'no') return start();
+    await say(t('resumed'));
+    await say('', {card: snapshot()});
+    if (S.stage === 'done') return afterMenu();
+    S.awaitWeek = wasWaiting || true; renderChat();
+  }));
+  return true;
+}
+
+
+/* ---------- Yoma account: sign in with Yoma, read real skills, save the plan to Yoma ----------
+   Only when the server has Yoma sign-in configured (a Keycloak client registered by Yoma). The login
+   happens on Yoma's own page; Pathfinder never sees the password and keeps the token on the server. */
+const YOMA = {login: false, connected: false};
+async function connectYoma(){
+  try { sessionStorage.setItem('pf-intake', JSON.stringify({persona, channel, dataMode, S})); } catch {}
+  location.href = '/auth/yoma';
+}
+async function resumeAfterYoma(){
+  const q = new URLSearchParams(location.search).get('yoma');
+  if (!q) return false;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('pf-intake')); sessionStorage.removeItem('pf-intake'); } catch {}
+  history.replaceState(null, '', location.pathname);
+  if (!saved || !saved.S) return false;
+  persona = saved.persona; channel = saved.channel; dataMode = saved.dataMode;
+  [['persona', persona], ['channel', channel], ['datamode', dataMode]].forEach(([id, v]) =>
+    document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)));
+  gen++; pending = null; busy = false;
+  S = saved.S; S.msgs = S.msgs.filter(m => m.from !== 'typing'); S.msgs.forEach(m => { if (m.options) m.answered = true; });
+  renderAll();
+  run((async () => {
+    await liveReady;
+    let me = null;
+    if (q === 'connected') { try { me = await getJSON('/api/yoma/me', 10000); } catch {} }
+    if (me && me.connected) {
+      YOMA.connected = true; S.yoma = {skills: me.skills, names: me.names || []}; S.consent = true; renderPanel();
+      await say(t('yomaConnected', {n: (me.names || me.skills).length}));
+    } else {
+      S.consent = false; renderPanel();
+      await say(t('yomaFailed'));
+    }
+    await askWork();
+  })());
+  return true;
+}
+async function saveToYoma(){
+  if (!YOMA.connected || !S.plan) return 0;
+  const ids = [...new Set(S.plan.steps.flatMap(s => s.items ? s.items.map(o => o.id) : [s.item.id]).filter(id => /^y-/.test(id)))];
+  if (!ids.length) return 0;
+  try { const r = await api('/api/yoma/save', {ids}, 15000); return r.saved || 0; } catch { return 0; }
+}
+// AI re-ranks the courses that could fill the skill gap (adults and minors: it only orders, it writes nothing).
+async function aiRankCourses(){
+  if (!SERVER.ai.chat || !S.plan) return;
+  const need = S.plan.need, cands = S.calc.courses.filter(c => c.skills.some(k => need[k])).slice(0, 12);
+  if (cands.length < 2) return;
+  S.msgs.push({from: 'typing'}); renderChat();
+  try {
+    const r = await api('/api/ai/rank', {goal: (O.goal.find(o => o.v === S.a.goal) || {}).en || '', sector: S.a.sector,
+      targets: S.plan.targets.slice(0, 6).map(o => o.title), candidates: cands.map(c => ({id: c.id, title: c.title}))}, 4000);
+    if (r.ids && r.ids.length) { S.aiRank = {ids: r.ids}; buildPlan(); }
+    if (r.source !== 'ai') track('ai_fallback');
+  } catch {}
+  S.msgs = S.msgs.filter(m => m.from !== 'typing');
+}
+
+
+
+/* ---------- The four-prototype journey ----------
+   Phase 1 (Ziqi) hands PathFinder "A verified opportunity and the user's goal".
+   PathFinder (Phase 2) hands SkillLens (Phase 3) "Plan step: complete a P2E course".
+   Open with ?journey=demo to use the shared mock data, or ?from=ziqi&listing=<Yoma id>&goal=job for a real listing. */
+const JOURNEY = {in: null, demo: false, params: new URLSearchParams(), yoid: '', ret: ''};
+// The connected journey's wording (journey contract v1). Exact, and the same in all four apps, so not translated here.
+const JC = {from: 'From {app} · Phase {n}', to: 'Handing on to {app} · Phase {n}', cont: 'Continue to {app}', rec: '✓ Recorded on your YoID (mock-up)',
+  back: 'Back to the listing', thread: 'YoID · {yoid} · mock-up', states: {recorded: 'recorded', 'in progress': 'in progress', next: 'next'},
+  checkTag: 'Check-in', checkTitle: 'Weekly check-in on WhatsApp or SMS',
+  checkWhy: 'Every week PathFinder asks how each step is going, on WhatsApp or by SMS on a basic phone. After two missed check-ins, a facilitator steps in.'};
+const jfill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+// Handoff items: the short name is the one in the team's shared mock data (mockups/SHARED-MOCK-DATA.md);
+// the line under it is the journey diagram's wording. Both are shown so the screen matches either slide.
+const ITEM_IN = {name: 'Saved Opportunity', desc: "A verified opportunity and the user's goal"},
+      ITEM_OUT = {name: 'Learning Plan', desc: 'Plan step: complete a P2E course'};
+async function loadJourney(){
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.get('journey') === 'demo') {
+      // Connected journey: keep every parameter received, to pass on to SkillLens (journey contract v1)
+      JOURNEY.demo = true; JOURNEY.params = q; JOURNEY.ret = journeyReturn(q.get('return'));
+      // The team's shared mock data (mockups/shared-mock-data.json): Halima, the solar trainee job, the P2E courses
+      const d = await getJSON('/api/journey', 8000);
+      const byId = id => d.opportunities.find(o => o.id === id), org = id => (d.partners.find(p => p.id === id) || {}).name || id;
+      const yp = d.youngPerson, lp = d.learningPlan, job = byId(lp.target), step = k => lp.steps.find(s => s.kind === k);
+      const course = o => o && {id: o.id, title: o.title, src: org(o.org), kind: 'course', p2e: o.org === 'org-p2e', entry: true, sample: true,
+        skills: o.teaches || [], hours: o.hours || 1, data: 1, offline: /offline/.test(o.mode || ''), sectors: ['all'], link: o.link};
+      const opp = o => ({id: o.id, title: o.title, org: org(o.org), src: 'Yoma', kind: 'opp', type: o.type, states: [o.state || 'all'], remote: !!o.remote,
+        minAge: 18, skills: [...(o.mustHave || []), ...(o.canLearn || [])], sectors: [yp.sector], openEnded: true, sample: true, scam: !!o.scam,
+        link: o.link || 'https://yoma.world/opportunities', informal: {earnNow: false, phoneOnly: false, noCert: true}});
+      JOURNEY.yoid = q.get('yoid') || yp.yoidId;
+      journeyPersona(d);
+      JOURNEY.in = {from: 'Ziqi', who: yp.displayName, goal: yp.goal, goalText: yp.goalText, sector: yp.sector, planId: lp.id,
+        listing: {...opp(job), verified: true}, course: course(byId(step('start').opportunityId)), learnCourse: course(byId(step('learn').opportunityId)),
+        handoffCourseId: d.skillChallenge && d.skillChallenge.afterCourse,
+        extraOpps: d.opportunities.filter(o => o.type === 'job' && o.id !== job.id).map(opp)};
+    } else if (q.get('listing')) {
+      await liveReady;
+      const id = q.get('listing'), o = [...LIVE.opps, ...OPPS].find(x => x.id === id || x.id === 'y-' + id);
+      if (o) JOURNEY.in = {from: q.get('from') || 'Yoma', goal: O.goal.some(g => g.v === q.get('goal')) ? q.get('goal') : 'job', listing: {...o, verified: true}};
+    }
+  } catch {}
+}
+const goalText = g => lbl(O.goal.find(o => o.v === g) || O.goal[0]);
+// In the journey, "Test as" is Halima from the shared mock data, not Amina: her name, and the credentials she already
+// holds when the plan is made (issued before the Learning Plan, not self-declared; the course and SkillLens ones come later).
+function journeyPersona(d){
+  const yp = d.youngPerson, org = id => (d.partners.find(p => p.id === id) || {}).name || id;
+  const before = (d.learningPlan && d.learningPlan.createdOn) || '9999-12-31';
+  PERSONAS.halima = {name: yp.firstName, full: `${yp.firstName} ${yp.lastName}`,
+    creds: (d.credentials || []).filter(c => c.issuer !== 'self' && c.issuedOn && c.issuedOn < before)
+      .map(c => ({title: c.title, src: org(c.issuer), skills: c.skills || []}))};
+  persona = 'halima';
+  const state = yp.state ? yp.state[0].toUpperCase() + yp.state.slice(1) : '';
+  const work = (yp.informalSkills || [])[0] === 'phone-repair' ? 'phone repair' : '';
+  const sub = document.getElementById('halima-sub'); if (sub) sub.textContent = [yp.age, state, work].filter(Boolean).join(' · ');
+  document.querySelectorAll('#persona button').forEach(b => { if (b.dataset.v === 'halima') b.hidden = false; b.setAttribute('aria-pressed', b.dataset.v === 'halima'); });
+}
+function handoffHTML(m){
+  if (JOURNEY.demo) return journeyCardHTML(m);
+  if (m.dir === 'in') return `<div class="handoff"><span class="tag t-apply">${esc(t('handoffFrom', {name: m.from}))} · Phase 1</span>
+    <b>${esc(ITEM_IN.name)}</b><div class="handoff-desc">${esc(ITEM_IN.desc)}</div><div>${esc(m.title)} · ${esc(m.org)} <span class="sig"><span>${esc(t('sigVerified'))}</span></span></div><div>${esc(t('goalIs'))} ${esc(m.goal)}</div></div>`;
+  return `<div class="handoff"><span class="tag t-learn">${esc(t('handoffTo', {name: NEXT.proto ? NEXT.proto.name : 'SkillLens'}))} · Phase 3</span>
+    <b>${esc(ITEM_OUT.name)}</b><div class="handoff-desc">${esc(ITEM_OUT.desc)}</div><div>${esc(m.title)} · ${esc(m.provider)}</div>${nextProtoLink()}</div>`;
+}
+// The contract's handoff card: arriving from Ziqi (Phase 1), leaving for SkillLens (Phase 3).
+function journeyCardHTML(m){
+  const rec = `<div class="jc-rec">${esc(JC.rec)}</div>`;
+  if (m.dir === 'in') return `<div class="handoff jc"><span class="jc-eyebrow">${esc(jfill(JC.from, {app: m.from, n: JOURNEY_PHASE - 1}))}</span>
+    <b>${esc(ITEM_IN.name)}</b><div class="jc-item">${esc(m.title)}</div>${rec}</div>`;
+  return `<div class="handoff jc"><span class="jc-eyebrow">${esc(jfill(JC.to, {app: NEXT.proto ? NEXT.proto.name : 'SkillLens', n: JOURNEY_PHASE + 1}))}</span>
+    <b>${esc(ITEM_OUT.name)}</b><div class="jc-item">${esc(ITEM_OUT.desc)} (${esc(m.title)})</div>${nextProtoLink()}${planRecorded() ? rec : ''}</div>`;
+}
+// The Learning Plan counts as recorded on YoID once it is saved and the Skills Backpack is on (nothing is written before a yes).
+const planRecorded = () => !!(S.saved && S.backpack === true);
+function renderJourneyBar(){
+  const el = $('#journey-bar'); if (!el) return;
+  el.hidden = !JOURNEY.demo; if (!JOURNEY.demo) return;
+  const steps = journeyThread(JOURNEY_PHASE, planRecorded());
+  el.innerHTML = `<div class="jthread"><span class="jlabel">${esc(jfill(JC.thread, {yoid: JOURNEY.yoid}))}</span><ol>${steps.map(st =>
+    `<li class="${st.state === 'in progress' ? 'progress' : st.state}">${st.state === 'recorded' ? '<span aria-hidden="true">✓</span>' : ''}${esc(st.name)} <small>${esc(JC.states[st.state])}</small></li>`).join('')}</ol></div>
+    ${JOURNEY.ret ? `<a class="jback" href="${esc(JOURNEY.ret)}">${esc(JC.back)}</a>` : ''}`;
+}
+// Which platform a plan step happens on, shown on each step in the journey.
+const platformOf = s => { const p = s.openings ? (s.openings[0] || {}).platform || 'Yoma' : s.platform || '';
+  return /passport to earning|p2e/i.test(p) ? 'P2E' : /imagen/i.test(p) ? 'imaGen' : 'Yoma'; };
+function handoffCourse(){
+  const steps = S.plan.steps.filter(s => s.kind !== 'apply' && !s.item.pseudo);
+  const named = S.journey && S.journey.handoffCourseId && steps.find(s => s.item.id === S.journey.handoffCourseId);   // SkillLens tests this course
+  if (named) return named.item;
+  return (steps.find(s => s.item.p2e) || steps.find(s => /passport to earning/i.test(s.item.src)) || steps[0] || {}).item || null;
+}
+
+/* ---------- YoID: each achievement is recorded on the young person's YoID ----------
+   Mocked for the prototype (the assignment allows mocked or designed writes). In the live build these
+   become credential writes through Yoma's YoID; see docs/INTEGRATION.md. */
+// Records go to the young person's Skills Backpack on YoID, as in UNICEF's FunDoo bot: only once they agree, and only from 16.
+// Before they're asked, records wait in a queue; if they say no, nothing is written.
+async function yoid(type, vars = {}){
+  const rec = {type, at: new Date().toISOString(), ...vars};
+  if (S.backpack === false) return;
+  if (S.backpack !== true) { S.yoidQueue = [...(S.yoidQueue || []), rec]; return; }
+  writeYoid(rec);
+}
+function writeYoid(rec){
+  S.yoid = [...(S.yoid || []), rec];
+  S.msgs.push({from: 'yoid', text: t('yoidAdded', {what: yoidLabel(rec)})});
+  renderAll();
+}
+// Asked once, when the plan is first saved. FunDoo's wording: Yes, activate it / Tell me more / Not now.
+async function askBackpack(then){
+  if (S.backpack === true || S.backpack === false) return then();
+  if (S.age !== null && S.age < 16) { S.backpack = false; S.yoidQueue = []; renderPanel(); await say(t('backpackUnder16')); return then(); }
+  const answer = async v => {
+    if (v === 'more') return ask(t('backpackMore'), O.backpack2, answer);
+    S.backpack = v === true; const queued = S.yoidQueue || []; S.yoidQueue = [];
+    await say(t(S.backpack ? 'backpackYes' : 'backpackNo'));
+    if (S.backpack) queued.forEach(writeYoid);
+    renderPanel(); return then();
+  };
+  return ask(t('backpackQ'), O.backpack, answer);
+}
+const yoidLabel = r => t({skills: 'yoidSkills', plan: 'yoidPlan', course: 'yoidCourse', applied: 'yoidApplied'}[r.type], r);
+// The journey continues in the next GenU prototype (link set by the server).
+const NEXT = {proto: null};
+function nextProtoLink(){
+  if (!NEXT.proto) return '';
+  if (JOURNEY.demo) {   // journey contract v1, link 2: every parameter received plus PathFinder's own, in the same tab
+    const c = S.plan ? handoffCourse() : null, q = JOURNEY.params, j = S.journey || {};
+    const href = journeyLink(new URL(NEXT.proto.url, location.href).toString(), q, {journey: 'demo', from: 'pathfinder', yoid: JOURNEY.yoid,
+      listing: q.get('listing') || (j.listing && j.listing.id), goal: q.get('goal') || S.a.goal, plan: j.planId, course: c && c.id});
+    return `<a class="next-proto jc-btn" href="${esc(href)}">${esc(jfill(JC.cont, {app: NEXT.proto.name}))}</a>`;
+  }
+  const u = new URL(NEXT.proto.url, location.href), c = S.plan ? handoffCourse() : null;
+  const pin = S.journey && S.journey.listing ? S.journey.listing.id : S.plan ? (S.plan.steps.find(s => s.items) || {items: [{}]}).items[0].id : '';
+  const add = {from: 'pathfinder', plan: S.journey && S.journey.planId, course: c && c.id, course_title: c && c.title, listing: pin, goal: S.a.goal};
+  for (const [k, v] of Object.entries(add)) if (v) u.searchParams.set(k, v);
+  return `<a class="next-proto" href="${esc(u.toString())}" target="_blank" rel="noopener">${esc(t('nextProto', {name: NEXT.proto.name}))} →</a>`;
+}
+
+/* ---------- Work I already do: informal skills by voice or text ---------- */
+let pendingText = null, rec = null;
+const BrowserSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Demo only: Chrome's speech recognition when Azure voice is off and the server has DEMO_BROWSER_VOICE=true.
+const demoVoiceOn = () => !SERVER.ai.voice && SERVER.demoVoice && !!BrowserSR;
+const canRecord = () => channel !== 'sms' && (demoVoiceOn() ||
+  (SERVER.ai.voice && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && typeof MediaRecorder !== 'undefined'));
+async function askWork(){
+  if (dataMode === 'live' && LIVE.status === 'loading') await liveReady;
+  const opts = O.work.filter(o => o.v !== 'voice' || canRecord());
+  await ask(t('workQ'), opts, async v => {
+    if (v === 'skip') return askGoal();
+    if (v === 'type') { await say(t('workType')); return awaitText(text => handleWork(text, false)); }
+    await say(t('workVoice'));
+    return demoVoiceOn() ? startBrowserVoice() : startRecording();
+  });
+}
+function awaitText(handler){ pendingText = {handler, gen}; renderChat(); try { $('#msg-input').focus({preventScroll:true}); } catch {} }
+async function handleWork(text, fromVoice){
+  const g = gen;
+  if (fromVoice) await say(t('workHeard', {text}));
+  await say(t('workThinking'));
+  let r = null, fail = t('netFail');
+  try { r = await api('/api/ai/skills', {text, lang: S.lang}, 15000); } catch (e) { fail = failMsg(e); }
+  if (g !== gen) return;
+  if (!r) { await say(fail); return askWork(); }
+  if (!r.skills || !r.skills.length) { await say(t('workNone')); return askWork(); }
+  if (r.source !== 'ai') track('ai_fallback');
+  const draft = {skills: r.skills, summary: r.summary || '', source: r.source};
+  await say(t('workFound'), {skills: draft});
+  await ask(t('workConfirm'), O.workOk, async v => {
+    if (v === 'again') return askWork();
+    if (v === 'yes') {
+      S.work = draft; renderPanel(); track('work_skills_added');
+      await yoid('skills', {n: draft.skills.length});
+      await say(t('workSaved'));
+      await say('', {skills: {...draft, final: true}});
+    }
+    return askGoal();
+  });
+}
+async function startRecording(){
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
+    const mr = new MediaRecorder(stream, type ? {mimeType: type, audioBitsPerSecond: 24000} : undefined);
+    const chunks = [], g = gen;
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      stream.getTracks().forEach(tr => tr.stop());
+      const secs = Math.max(1, Math.round((Date.now() - rec.started) / 1000));
+      clearInterval(rec.tick); clearTimeout(rec.limit); rec = null; renderRec();
+      if (g !== gen) return;
+      run(sendVoice(new Blob(chunks, {type: (mr.mimeType || 'audio/webm').split(';')[0]}), secs));
+    };
+    rec = {stop: () => { if (mr.state === 'recording') mr.stop(); }, started: Date.now(), tick: setInterval(renderRec, 1000), limit: setTimeout(stopRecording, 60000)};
+    mr.start(); renderRec(); announce(t('recording'));
+  } catch (e) {
+    rec = null; renderRec();
+    await say(t('micDenied')); await say(t('workType'));
+    awaitText(text => handleWork(text, false));
+  }
+}
+function stopRecording(){ if (rec) rec.stop(); }
+function startBrowserVoice(){
+  sys('Demo voice: Chrome speech recognition (audio goes to Google). Demo only, not for the pilot.');
+  const sr = new BrowserSR(), g = gen, heard = [];
+  sr.lang = {en: 'en-NG', pcm: 'en-NG', ha: 'ha-NG', yo: 'yo-NG'}[S.lang] || 'en-NG';
+  sr.continuous = true; sr.interimResults = false; sr.maxAlternatives = 1;
+  sr.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal !== false) heard.push(e.results[i][0].transcript); };
+  sr.onerror = () => {};
+  sr.onend = () => {
+    if (!rec) return;
+    clearInterval(rec.tick); clearTimeout(rec.limit); rec = null; renderRec();
+    if (g !== gen) return;
+    const text = heard.join(' ').trim();
+    track('voice_used');
+    run(text ? handleWork(text, true) : (async () => { await say(t('voiceFail')); return askWork(); })());
+  };
+  rec = {stop: () => sr.stop(), started: Date.now(), tick: setInterval(renderRec, 1000), limit: setTimeout(stopRecording, 60000)};
+  try { sr.start(); } catch { rec = null; return run((async () => { await say(t('micDenied')); await say(t('workType')); awaitText(text => handleWork(text, false)); })()); }
+  renderRec(); announce(t('recording'));
+}
+function renderRec(){
+  const b = $('#mic'), st = $('#rec-status');
+  b.classList.toggle('rec', !!rec);
+  b.setAttribute('aria-label', rec ? t('recording') : 'Record a voice note');
+  st.hidden = !rec;
+  if (rec) st.textContent = `● ${t('recording')} · ${Math.round((Date.now() - rec.started) / 1000)}s / 60s`;
+}
+async function sendVoice(blob, secs){
+  const g = gen;
+  S.msgs.push({from: 'user', text: `🎤 ${secs}s`}); renderChat(); track('voice_used');
+  if (blob.size < 1500) { await say(t('voiceFail')); return askWork(); }   // nothing recorded worth sending
+  let r = null, fail = t('netFail');
+  try { r = await api('/api/ai/transcribe?lang=' + encodeURIComponent(S.lang), blob, 30000); } catch (e) { fail = failMsg(e); }
+  if (g !== gen) return;
+  if (!r) { await say(fail); return askWork(); }
+  if (!r.text) { await say(t(r.why === 'voice_off' ? 'voiceOff' : 'voiceFail')); return askWork(); }
+  return handleWork(r.text, true);
+}
+function skillsCard(sk){
+  const names = sk.skills.map(skillName);
+  if (channel === 'sms') return `<div class="msg bot">${esc((sk.final ? t('skillsTitle').toUpperCase() + '\n' : '') + names.map(n => '• ' + n).join('\n') + (sk.summary ? '\n' + sk.summary : ''))}</div>`;
+  const share = 'https://wa.me/?text=' + encodeURIComponent(`${t('skillsTitle')}:\n${names.map(n => '• ' + n).join('\n')}${sk.summary ? '\n' + sk.summary : ''}`);
+  return `<div class="skills-card">${sk.final ? `<h4>${esc(t('skillsTitle'))}</h4>` : ''}
+    <div class="chips">${names.map(n => `<span class="chip have">${esc(n)}</span>`).join('')}</div>
+    ${sk.summary ? `<div class="sum">${esc(sk.summary)}</div>` : ''}
+    <div class="src">${sk.source === 'ai' ? 'Azure AI' : 'keyword rules (AI unavailable)'}</div>
+    ${sk.final ? `<a href="${esc(share)}" target="_blank" rel="noopener">${esc(t('skillsShare'))}</a>` : ''}</div>`;
+}
+
+/* ---------- AI-written plan reasons (adults only; checked on the server; templates otherwise) ---------- */
+const planKey = () => S.plan ? S.plan.steps.map(st => st.item.id).join('|') + '|' + S.lang : '';
+function factsFor(st){
+  const it = st.item, a = S.a, f = {};
+  if (st.kind === 'apply') {
+    f.openings = st.items.map(o => `${o.title} (${o.org})`).join('; ');
+    f.closes = st.items.map(o => hasDeadline(o) ? fmtD(parseD(o.deadline)) : 'open now').join('; ');
+    f.group = {best: 'best fit', now: 'ready to apply now', later: 'apply after the courses', earn: 'earn while learning'}[st.group];
+  } else {
+    if (it.org) f.organisation = it.org;
+    f.from = it.src;
+    if (it.hours) { f.hours = it.hours; f.weeks = weeksFor(it.hours); }
+    f.skills = (it.skills || []).map(k => SK[k]).join(', ');
+    if (st.kind === 'learn') f.missingSkillsItCovers = (st.cov || []).map(k => SK[k]).join(', ') || 'none';
+  }
+  f.personGoal = (O.goal.find(o => o.v === a.goal) || {}).en || '';
+  f.personState = STATES[a.state] || '';
+  f.personHoursPerWeek = hoursLabel();
+  if (S.work) f.personOwnWork = S.work.skills.map(k => SK[k]).join(', ');
+  return f;
+}
+async function aiReasons(){
+  if (!S.plan || !SERVER.ai.chat || S.age === null || S.age < 18) return;
+  const key = planKey();
+  if (S.aiReasons && S.aiReasons.key === key) return;
+  S.msgs.push({from: 'typing'}); renderChat();
+  try {
+    const r = await api('/api/ai/reasons', {lang: S.lang, steps: S.plan.steps.map(st => ({kind: st.kind, title: st.item.title, facts: factsFor(st)}))}, 4000);
+    S.aiReasons = {key, reasons: r.reasons || [], source: r.source};
+    if (r.source !== 'ai') track('ai_fallback');
+  } catch { S.aiReasons = {key, reasons: [], source: 'fallback'}; }
+  S.msgs = S.msgs.filter(m => m.from !== 'typing');
+}
+const aiReason = i => (S.aiReasons && S.aiReasons.key === planKey() && S.aiReasons.reasons[i]) || null;
+const tag = k => t({start: 'tagStart', learn: 'tagLearn', apply: 'tagApply'}[k]);
+const statusLbl = s => t({todo: 'stTodo', doing: 'stDoing', done: 'stDone'}[s]);
+
+/* ---------- Snapshot of plan for chat card ---------- */
+function openingView(o){
+  const inf = o.informal && typeof o.informal === 'object' ? o.informal : null;
+  return {id: o.id, title: o.title, org: o.org, platform: o.src, link: o.link || '',
+    src: `${o.org} · ${TYPE_LABEL[o.type] || o.type} on ${o.src}` + (o.sample ? ' (sample)' : ''),
+    meta: (hasDeadline(o) ? t('closes', {d: fmtD(parseD(o.deadline))}) : t('openNow')) + (o.zlto ? ` · ${o.zlto} Zlto` : ''),
+    signals: [o.verified && t('sigVerified'), ...(inf ? [inf.earnNow && t('sigEarn'), inf.phoneOnly && t('sigPhone'), inf.noCert && t('sigNoCert')] : [])].filter(Boolean),
+    inPerson: !o.remote, informal: o.informal === true || o.type === 'self' || o.type === 'apprenticeship'};
+}
+function snapshot(){
+  return S.plan.steps.map((st, i) => {
+    const it = st.item, why = aiReason(i) || reason(st);
+    if (st.kind === 'apply') return {kind:'apply', group: st.group, status: st.status, applied: st.applied, title: it.title, why, id: it.id,
+      openings: st.items.map(openingView)};
+    return {kind: st.kind, status: st.status, title: it.title, why, id: it.id, platform: it.src, link: it.link || '',
+      src: it.src + (it.sample ? ' (sample)' : ''),
+      meta: `${t('hrs', {h: it.hours})} · ${t('weeks', {w: weeksFor(it.hours)})}${it.offline ? ' · offline' : ''}`};
+  });
+}
+
+/* ---------- Render ---------- */
+const TAG = {start:'Start here', learn:'Learn here', apply:'Apply here'};
+const STATUS = {todo:'To do', doing:'In progress', done:'Done'};
+function openingHTML(o){
+  return `<div class="opening">
+    <div class="ttl">${esc(o.title)}</div><div class="src">${esc(o.src)}</div><div class="meta">${esc(o.meta)}</div>
+    ${o.signals.length ? `<div class="sig">${o.signals.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+    <div class="row"><button class="open" data-open="${esc(o.title)}|${esc(o.platform)}" data-link="${esc(o.link)}">${esc(t('openOn', {p: o.platform}))}<span class="sr-only">: ${esc(o.title)}</span></button>
+      <button class="open report" data-report="${esc(o.id)}">${esc(t('report'))}<span class="sr-only"> ${esc(o.title)}</span></button></div></div>`;
+}
+const openingSMS = (o, j) => `  ${'abcdefgh'[j]}) ${o.title}\n     ${o.src}\n     ${o.meta}${o.link ? '\n     ' + o.link.replace(/^https?:\/\//, '') : ''}`;
+function planCard(steps){
+  if (channel === 'sms') {
+    const lines = steps.map((s, i) => `${i+1}) ${tag(s.kind).toUpperCase()}${JOURNEY.demo ? ' · ' + platformOf(s) : ''}${S.saved ? ' [' + statusLbl(s.status) + ']' : ''}\n${s.title}\n`
+      + (s.openings ? s.openings.map(openingSMS).join('\n') + `\n${t('why')}${s.why}\n! ` + t('neverPaySms', {n: i+1}) + (s.openings.some(o => o.inPerson) ? '\n! ' + t('safeInPerson') + (S.age < 18 ? ' ' + t('minorInPerson') : '') : '')
+        : `${s.src}\n${s.meta}\n${t('why')}${s.why}\nLink: ${s.link ? s.link.replace(/^https?:\/\//, '') : 'gen.u/' + s.kind[0] + (i+1)}`));
+    if (JOURNEY.demo) lines.push(`${JC.checkTag.toUpperCase()} · WhatsApp / SMS\n${JC.checkTitle}\n${JC.checkWhy}`);
+    return `<div class="msg bot">${esc(t('planTitle').toUpperCase() + '\n\n' + lines.join('\n\n') + '\n\n' + t('smsReport'))}</div>`;
+  }
+  return `<div class="plan"><h4>${esc(t('planTitle'))}</h4>${steps.map((s, i) => `
+    <div class="pstep ${s.status === 'done' ? 'isdone' : ''}">
+      ${JOURNEY.demo ? `<div class="pstep-head"><span class="tag t-${s.kind}">${esc(t('step'))} ${i+1} · ${esc(tag(s.kind))}</span><span class="plat">${esc(platformOf(s))}</span></div>`
+        : `<span class="tag t-${s.kind}">${esc(t('step'))} ${i+1} · ${esc(tag(s.kind))}</span>`}
+      <div class="ttl">${esc(s.title)}</div>
+      ${s.openings ? '' : `<div class="src">${esc(s.src)}</div><div class="meta">${esc(s.meta)}</div>`}
+      <div class="why">${esc(s.why)}</div>
+      ${s.openings ? s.openings.map(openingHTML).join('') : ''}
+      ${s.openings && s.openings.some(o => o.informal) ? `<div class="informal">${esc(t('informal'))}</div>` : ''}
+      ${s.kind === 'apply' ? `<div class="safe"><b>!</b> ${esc(t('neverPay', {n: i+1}))}</div>` : ''}
+      ${s.openings && s.openings.some(o => o.inPerson) ? `<div class="safe"><b>!</b> ${esc(t('safeInPerson'))}${S.age < 18 ? ' ' + esc(t('minorInPerson')) : ''}</div>` : ''}
+      ${s.openings ? (S.saved ? `<div class="row"><span class="status ${s.status}">${esc(statusLbl(s.status))}</span></div>` : '')
+        : `<div class="row"><button class="open" data-open="${esc(s.title)}|${esc(s.platform)}" data-link="${esc(s.link)}">${esc(t('openOn', {p: s.platform}))}<span class="sr-only">: ${esc(s.title)}</span></button>
+        <span>${S.saved ? `<span class="status ${s.status}">${esc(statusLbl(s.status))}</span> ` : ''}<button class="open report" data-report="${esc(s.id)}">${esc(t('report'))}<span class="sr-only"> ${esc(s.title)}</span></button></span></div>`}
+    </div>`).join('')}
+    ${JOURNEY.demo ? `<div class="pstep jc-checkin"><div class="pstep-head"><span class="tag t-check">${esc(JC.checkTag)}</span><span class="plat">WhatsApp / SMS</span></div>
+      <div class="ttl">${esc(JC.checkTitle)}</div><div class="why">${esc(JC.checkWhy)}</div></div>` : ''}
+    <div class="plan-foot"><a href="${esc(shareLink(steps))}" target="_blank" rel="noopener">${esc(t('share'))}</a><span>${esc(t('shareNote'))}</span></div>
+    ${S.saved && NEXT.proto ? `<div class="plan-foot">${nextProtoLink()}</div>` : ''}</div>`;
+}
+function openingsCard(list){
+  if (channel === 'sms') return `<div class="msg bot">${esc(list.map(openingSMS).join('\n'))}</div>`;
+  return `<div class="plan openings">${list.map(openingHTML).join('')}</div>`;
+}
+function shareLink(steps){
+  const text = t('shareHead') + ':\n' + steps.map((s, i) => `${i+1}) ${tag(s.kind)}: ${s.title}` + (s.openings
+    ? '\n' + s.openings.map(o => `   - ${o.title} (${o.org})${o.link ? ' ' + o.link : ''}`).join('\n')
+    : ` (${s.platform})${s.link ? ' ' + s.link : ''}`)).join('\n');
+  return 'https://wa.me/?text=' + encodeURIComponent(text);
+}
+function renderChat(){
+  const el = $('#chat'); const sms = channel === 'sms';
+  const hadFocus = el.contains(document.activeElement);
+  let h = '';
+  for (const m of S.msgs) {
+    if (m.from === 'typing') { h += '<div class="typing" aria-hidden="true"><i></i><i></i><i></i></div>'; continue; }
+    if (m.from === 'sys') { h += m.link ? `<a class="msg sys" href="${esc(m.link)}" target="_blank" rel="noopener">${esc(m.text)}</a>` : `<div class="msg sys">${esc(m.text)}</div>`; continue; }
+    if (m.card) { h += planCard(m.card); continue; }
+    if (m.from === 'handoff') { const j = S.journey || {}; h += handoffHTML(m.dir === 'in'
+      ? {dir: 'in', from: j.from, title: j.listing.title, org: j.listing.org, goal: j.goalText || goalText(j.goal)}
+      : {dir: 'out', title: m.title, provider: m.provider}); continue; }
+    if (m.from === 'yoid') { h += `<div class="yoid" role="status"><b>YoID</b> ${esc(m.text)}</div>`; continue; }
+    if (m.from === 'next') { h += nextProtoLink() ? `<div class="msg bot">${nextProtoLink()}</div>` : ''; continue; }
+    if (m.openings) { h += `<div class="msg bot">${esc(m.text)}</div>` + openingsCard(m.openings); continue; }
+    if (m.skills) { if (m.text) h += `<div class="msg bot">${esc(m.text)}</div>`; h += skillsCard(m.skills); continue; }
+    let text = m.text;
+    if (sms && m.options) text += '\n\n' + m.options.map((o, i) => `${i+1}. ${lbl(o)}`).join('\n');
+    h += `<div class="msg ${m.from}">${esc(text)}</div>`;
+    if (m.options && !m.answered && pending && pending.msg === m) {
+      h += `<div class="opts ${m.grid && !sms ? 'grid' : ''}" role="group" aria-label="Reply options">${m.options.map((o, i) => `<button data-pick="${i}">${esc(sms ? String(i+1) : lbl(o))}</button>`).join('')}</div>`;
+    }
+  }
+  if (S.awaitWeek && !busy) h += `<button class="weekbtn" id="weekbtn">Skip ahead to ${esc(fmtShort(TODAY + (S.week + 1) * 7 * DAY))} →</button>`;
+  el.innerHTML = h;
+  el.scrollTop = el.scrollHeight;
+  // Re-rendering removes the button that had focus. Put keyboard and screen-reader users on the next thing to do.
+  if (hadFocus || document.activeElement === document.body) {
+    const next = el.querySelector('.opts button, #weekbtn');
+    if (next) next.focus({preventScroll:true}); else if (hadFocus) el.focus({preventScroll:true});
+  }
+  $('#phone').classList.toggle('sms', sms);
+  $('#chan-label').textContent = sms ? 'SMS · basic phone' : 'WhatsApp · Nigeria';
+}
+function renderPanel(){
+  renderJourneyBar();
+  const a = S.a, ans = (v, map) => v === undefined ? '<dd class="empty">—</dd>' : `<dd>${esc(map ? map(v) : v)}</dd>`;
+  const optName = (k) => v => { const o = O[k].find(x => x.v === v); return o ? o.en : v; };
+  $('#p-answers').innerHTML = `<h3>Answers stored <em>6 + age check</em></h3><dl class="kv">
+    <dt>Age</dt>${ans(S.age ?? undefined, v => v + (v < 18 ? ' (under 18)' : ''))}
+    ${S.age !== null && S.age < 18 && S.age >= 15 ? `<dt>Guardian</dt>${ans(S.guardian ?? undefined, v => v ? 'Agreed (confirmed by SMS code in live build)' : 'Not yet, nothing saved')}` : ''}
+    <dt>Language</dt>${ans(a.lang, v => LABEL.lang[v])}
+    <dt>Goal</dt>${ans(a.goal, optName('goal'))}
+    <dt>Sector</dt>${ans(a.sector, optName('sector'))}
+    <dt>State</dt>${ans(a.state, optName('state'))}
+    <dt>Hours/week</dt>${ans(a.hours, optName('hours'))}
+    <dt>Data</dt>${ans(a.data, optName('data'))}
+    <dt>Plan size</dt>${ans(a.size, v => v + ' steps')}
+    <dt>Own work</dt>${S.work ? `<dd>${S.work.skills.length} skills</dd>` : '<dd class="empty">—</dd>'}</dl>
+    ${S.age !== null && S.age < 18 && S.age >= 15 ? '<p class="empty-note" style="margin-top:10px">Under 18: only reviewed message templates are used, and no free-text generation.</p>' : ''}`;
+  const P = PERSONAS[persona];
+  $('#p-profile').innerHTML = S.yoma ? `<h3>Yoma profile <em>connected · real account</em></h3>
+      <p class="empty-note">${S.yoma.names.length} skills read from Yoma after sign-in. Plan steps on Yoma are saved to the account.</p>
+      <div class="chips" style="margin-top:8px">${S.yoma.names.map(n => `<span class="chip have">${esc(n)}</span>`).join('')}</div>` : `<h3>Yoma profile <em>${S.consent === null ? 'not asked yet' : S.consent ? 'read with consent (sample)' : 'not shared'}</em></h3>
+    ${S.consent ? (P.creds.length ? `<ul class="ex">${P.creds.map(c => `<li><span>${esc(c.title)}</span><span style="color:var(--ok)">${esc(c.src)}</span></li>`).join('')}</ul>
+      <div class="chips" style="margin-top:10px">${[...held()].map(k => `<span class="chip have">${esc(SK[k])}</span>`).join('')}</div>` : '<p class="empty-note">No credentials on this profile yet.</p>')
+      : `<p class="empty-note">${S.consent === false ? 'The user chose not to share. Pathfinder plans from their answers only.' : `Sample profile for ${esc(P.full || P.name)}: ${P.creds.length} credential${P.creds.length === 1 ? '' : 's'}. Pathfinder asks before reading it.`}</p>`}
+    <p class="empty-note" style="margin-top:10px"><b>Skills Backpack (YoID)</b>: ${S.backpack === true ? 'activated' : S.backpack === false ? (S.age !== null && S.age < 16 ? 'not offered (YoID starts at 16)' : 'declined, nothing written') : `not asked yet${S.yoidQueue && S.yoidQueue.length ? ` · ${S.yoidQueue.length} record waiting for consent` : ''}`}</p>
+    ${S.yoid && S.yoid.length ? `<p class="empty-note" style="margin-top:10px"><b>YoID records</b> (mocked writes for the prototype):</p>
+      <ul class="ex">${S.yoid.map(r => `<li><span>${esc(r.type)}${r.title ? ': ' + esc(r.title) : r.n ? ' (' + esc(r.n) + ')' : ''}</span><span style="color:var(--ok)">${esc(r.at.slice(0, 10))}</span></li>`).join('')}</ul>` : ''}
+    ${S.work ? `<p class="empty-note" style="margin-top:10px">Skills from their own work (${S.work.source === 'ai' ? 'Azure AI' : 'keyword rules'}, confirmed by them):</p>
+      <div class="chips">${S.work.skills.map(k => `<span class="chip have">${esc(SK[k])}</span>`).join('')}</div>` : ''}`;
+  const c = S.calc, p = S.plan, have = held();
+  const CAT = catalogue();
+  $('#p-match').innerHTML = !c ? `<h3>Live listings check</h3><p class="empty-note">After the intake, Pathfinder checks ${CAT.courses.length + CAT.opps.length} listings ${liveOn() ? `(${LIVE.opps.length + LIVE.courses.length} live from Yoma for Nigeria and worldwide, the rest sample P2E and imaGen)` : 'synced overnight from P2E, Yoma and imaGen (sample data)'} and removes anything the user can't actually act on.</p>`
+    : `<h3>Live listings check <em>${c.considered} considered · ${c.excluded.length} removed${c.live ? ' · Yoma live' : ''}</em></h3>
+      ${c.live ? '<p class="empty-note" style="margin-bottom:8px">Yoma listings don\'t carry a Nigerian state or minimum age, so in-person ones count as nationwide and open-ended ones are kept. Skills are matched from each listing\'s Yoma skills, categories and title.</p>' : ''}
+      <ul class="ex">${c.excluded.map(x => `<li><span>${esc(x.name)} <span class="mono" style="color:var(--muted)">${esc(x.src)}</span></span><span>${esc(x.why)}</span></li>`).join('')}</ul>
+      <p class="empty-note" style="margin-top:12px">Top openings by fit score (goal type, sector, location, skills already held, skills courses can teach). ▸ = in the plan:</p>
+      <ul class="ex" style="margin-top:6px">${c.opps.slice(0, 6).map((x, i) => `<li><span>${p && p.steps.some(st => (st.items || []).includes(x.o)) ? '<b>▸ </b>' : ''}${esc(x.o.title)}${x.o.live ? ' <span class="mono" style="color:var(--muted)">' + esc(x.o.org) + '</span>' : ''}</span><span class="mono" style="color:var(--accent)">${x.score}</span></li>`).join('')}</ul>`;
+  $('#p-gap').innerHTML = !p ? `<h3>Skill gap</h3><p class="empty-note">Pathfinder looks at every opening in the plan, finds the skills they ask for that the person doesn't have yet, and picks courses that cover the most-needed ones first.</p>`
+    : `<h3>Skill gap <em>across ${p.targets.length} opening${p.targets.length === 1 ? '' : 's'}</em></h3>
+      <div class="chips">${[...new Set(p.targets.flatMap(o => o.skills))].map(k => `<span class="chip ${have.has(k) ? 'have' : 'miss'} ${p.covered.includes(k) ? 'cov' : ''}">${have.has(k) ? '✓ ' : ''}${esc(SK[k])}${p.need[k] ? ' ×' + p.need[k] : ''}</span>`).join('')}</div>
+      <p class="empty-note" style="margin-top:10px">Green = already have (Yoma profile, own work or finished courses). Orange = missing; ×n = how many openings ask for it. Blue outline = covered by a Learn step.${S.aiRank ? ' Course order adjusted by Azure AI.' : ''}${S.round > 1 ? ` Plan ${S.round}: builds on ${(S.earned || []).length} skills gained.` : ''}</p>`;
+  $('#p-board').innerHTML = !p ? `<h3>Saved plan on Yoma</h3><p class="empty-note">The plan appears here once it's built, with each step's status as check-ins come in.</p>`
+    : `<h3>Saved plan on Yoma <em>${S.saved ? (S.stage === 'done' ? 'complete' : 'week ' + S.week) : 'not saved yet'}</em></h3>
+      <p class="empty-note" style="margin-bottom:8px">Step reasons: ${(() => { const n = p.steps.filter((_, i) => aiReason(i)).length, all = p.steps.length; return n ? `${n} of ${all} written by Azure AI (checked: no promises, no invented numbers), ${all - n} template` : S.age !== null && S.age < 18 ? 'reviewed templates (under 18)' : SERVER.ai.chat ? 'templates (AI reply failed checks or timed out)' : 'templates (AI off)'; })()}.</p>
+      <div class="board">${p.steps.map((st, i) => `<div><span class="tag t-${st.kind}">${TAG[st.kind]}</span><span class="ttl">${esc(st.item.title)}${st.items ? ` (${st.items.length}${st.applied ? ', applied to ' + (st.applied >= 2 ? '2+' : st.applied) : ''})` : ''}</span><span class="status ${st.status}" style="width:max-content">${STATUS[st.status]}</span></div>`).join('')}</div>
+      <div class="meter" aria-label="Missed check-ins">Missed check-ins: <i class="${S.stalls >= 1 ? 'on' : ''}"></i><i class="${S.stalls >= 2 ? 'on' : ''}"></i> <span>${S.stalls} of 2 before a facilitator steps in</span></div>
+      ${S.feedback ? `<p class="empty-note" style="margin-top:10px">Plan feedback: <b>${esc({yes:'Useful',bit:'A bit useful',no:'Not useful'}[S.feedback])}</b>${S.reported.length ? ` · ${S.reported.length} listing${S.reported.length > 1 ? 's' : ''} reported` : ''}</p>` : S.reported.length ? `<p class="empty-note" style="margin-top:10px">${S.reported.length} listing${S.reported.length > 1 ? 's' : ''} reported for review</p>` : ''}
+      ${S.flagged ? `<div class="fac ${S.flagged.urgent ? 'urgent' : ''}" style="margin-top:12px"><b>${S.flagged.urgent ? 'URGENT, contact today · ' : 'Facilitator queue · '}${esc(S.flagged.fac)}${S.flagged.caseId ? ' · case ' + esc(S.flagged.caseId) : ' · not sent yet (offline)'}</b>
+        <span>${esc(PERSONAS[persona].name)}, ${S.age}, ${esc(STATES[a.state] || '')}. Messages in ${esc(LABEL.lang[a.lang])}.</span>
+        <span>${esc(S.flagged.why)}.</span>
+        <span class="empty-note">Shared with the facilitator: first name, age, state, language, plan and the stuck step. Nothing else.</span></div>` : ''}`;
+  document.querySelectorAll('#stepper li').forEach(li => {
+    const order = ['intake','plan','checkin'], cur = S.stage === 'done' ? 3 : order.indexOf(S.stage), me = order.indexOf(li.dataset.s);
+    li.classList.toggle('on', me === cur); li.classList.toggle('done', me < cur);
+    li.querySelector('b').textContent = me < cur ? '✓' : me + 1;
+  });
+}
+function renderAll(){ renderChat(); renderPanel(); persist(); }
+
+/* ---------- Events ---------- */
+let toastTimer;
+function toast(msg){ const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 3600); }
+$('#chat').addEventListener('click', e => {
+  const b = e.target.closest('[data-pick]'); if (b) return pick(+b.dataset.pick);
+  if (e.target.closest('#weekbtn')) return nextWeek();
+  const r = e.target.closest('[data-report]'); if (r) return report(r.dataset.report);
+  const o = e.target.closest('[data-open]');
+  if (o) {
+    if (o.dataset.link) return void window.open(o.dataset.link, '_blank', 'noopener');
+    const [title, plat] = o.dataset.open.split('|'); toast(`In the live version this opens "${title}" on ${plat}. This is a sample listing.`);
+  }
+});
+$('#composer').addEventListener('submit', e => {
+  e.preventDefault();
+  const inp = $('#msg-input'), v = inp.value.trim(); if (!v || busy) return; inp.value = '';
+  const low = v.toLowerCase();
+  if (low === 'restart') return start();
+  if (low === 'delete') {
+    gen++; pending = null; busy = false; clearSaved();
+    track('deleted');
+    const msgs = S.msgs; S = fresh(); S.msgs = msgs; S.deleted = true;
+    S.msgs.push({from:'user', text:v}); renderAll();
+    run(say(T.en.deleted)); return;
+  }
+  if (S.deleted && /^(hi|hello|hey)\b/.test(low)) return start();
+  const rep = low.match(/^report\s*([1-3])$/);
+  if (rep && S.plan) { S.msgs.push({from:'user', text:v}); renderChat(); return report(S.plan.steps[+rep[1] - 1].item.id); }
+  // Words that suggest someone is unsafe go straight to a person, not back to the buttons.
+  // Hausa and Yoruba terms are first drafts for native-speaker review. Matched without tone marks.
+  const URGENT = /suicid|kill myself|want to die|end my life|hurt myself|abus|rape|beat(ing)? me|hit(ting)? me|touch(ed|ing)? me|threaten|unsafe|not safe|in danger|dem dey beat me|i no dey safe|ba ?na cikin aminci|ina cikin hadari|ana duka|ana dukana|fyade|zan kashe kaina|ana min barazana|mi o wa lailewu|mo wa ninu ewu|won n lu mi|won lu mi|ifipabanilopo|fipa ba mi lo|mo fe pa ara mi|won n halẹ mo mi|won n hale mo mi/;
+  const nlow = low.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ɗ/g, 'd').replace(/ƙ/g, 'k').replace(/ɓ/g, 'b');
+  const wantsHelp = /^(help|i need help|talk to a person|agent|human)$/.test(low);
+  if (URGENT.test(nlow) || wantsHelp) {
+    S.msgs.push({from:'user', text:v}); renderChat();
+    const p = pending; if (p) { p.msg.answered = true; pending = null; }
+    run((async () => {
+      await handoff(URGENT.test(nlow) ? 'Urgent: message suggests they may be unsafe' : 'Asked for help in the chat', URGENT.test(nlow));
+      if (p) await ask(p.msg.text, p.options, p.handler, {grid: p.msg.grid});
+      else if (S.saved && S.stage !== 'done') { S.awaitWeek = true; renderChat(); }
+    })());
+    return;
+  }
+  if (pendingText && pendingText.gen === gen) {
+    const h = pendingText.handler; pendingText = null;
+    S.msgs.push({from:'user', text:v}); renderChat();
+    return run(h(v));
+  }
+  if (pending) {
+    const opts = pending.options, labels = o => [o.en, o.pcm, o.ha, o.yo].filter(Boolean).map(x => String(x).toLowerCase());
+    let i = /^\d+$/.test(v) ? +v - 1 : opts.findIndex(o => labels(o).includes(low) || (low.length >= 3 && labels(o).some(l => l.startsWith(low))));
+    if (i >= 0 && i < opts.length) return pick(i);
+    // Plain words ("I fit do like 4 hours"): ask the AI which option they mean. Not before age and guardian checks.
+    if (SERVER.ai.chat && S.age !== null && (S.age >= 18 || S.guardian)) {
+      const p = pending, g = gen; p.msg.answered = true; pending = null;
+      S.msgs.push({from:'user', text:v}); S.msgs.push({from:'typing'}); busy = true; renderChat();
+      run((async () => {
+        let val = null, busyNow = false;
+        try { const r = await api('/api/ai/understand', {text: v, question: p.msg.text, options: p.options.map((o, k) => ({v: k, labels: labels(o)}))}, 8000); val = r.value; } catch (e) { busyNow = e.status === 429; }
+        if (g !== gen) return;
+        S.msgs = S.msgs.filter(m => m.from !== 'typing'); busy = false;
+        if (val !== null && p.options[val]) { sys(t('understood', {opt: lbl(p.options[val])})); renderAll(); return p.handler(p.options[val].v); }
+        await say(t(busyNow ? 'busy' : 'fallback')); return ask(p.msg.text, p.options, p.handler, {grid: p.msg.grid});
+      })());
+      return;
+    }
+  }
+  S.msgs.push({from:'user', text:v}); renderChat();
+  const p = pending;
+  if (p) { p.msg.answered = true; pending = null; }
+  run(say(t('fallback')).then(() => p && ask(p.msg.text, p.options, p.handler, {grid: p.msg.grid})));
+});
+$('#mic').addEventListener('click', () => {
+  if (rec) return stopRecording();
+  if (pendingText && pendingText.gen === gen && canRecord()) { pendingText = null; return run((async () => { await say(t('workVoice')); await startRecording(); })()); }
+  toast(canRecord() ? t('micWhen') : t('voiceOff'));
+});
+$('#restart').addEventListener('click', () => { clearSaved(); start(); });
+function seg(id, set){ document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b)); set(b.dataset.v); })); }
+seg('persona', v => { persona = v; clearSaved(); start(); });
+seg('channel', v => { channel = v; renderChat(); });
+seg('datamode', v => { dataMode = v; clearSaved(); renderDataStatus(); start(); });
+const liveReady = loadServer().then(() => { if (S && S.stage === 'intake' && !S.calc) { TODAY = liveOn() ? REAL_TODAY : SAMPLE_TODAY; renderAll(); } });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('/sw.js').catch(() => {});
+addEventListener('online', () => { renderOffline(); run(flushCases()); }); addEventListener('offline', renderOffline);
+loadJourney().then(() => resumeAfterYoma()).then(back => { if (!back && !resume()) start(); });
+renderOffline();
+</script>
+</body>
+</html>
