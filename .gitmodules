@@ -1,0 +1,4 @@
+[submodule "ziqi"]
+	path = ziqi
+	url = https://github.com/jchae7/ziqi-yoma.git
+	branch = feature/course-quality-judger
